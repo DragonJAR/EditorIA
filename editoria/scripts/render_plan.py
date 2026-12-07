@@ -752,6 +752,12 @@ ENTRADA_ANTI_FLASH = frozenset({
     "callout", "camino", "demo", "kenburns", "hero", "oferta",
     "confetti", "final", "remate", "orbOpen", "apertura", "quote",
 })
+# Saliente que llena el cuadro (foto, hero, confeti, captura, orbe, camino).
+# Un corte seco hacia una clara (stats, bars, frase, lista, cartel…) salta
+# luminancia aunque la entrante no esté en ENTRADA_ANTI_FLASH.
+SALIENTE_DENSA = frozenset({
+    "kenburns", "confetti", "hero", "demo", "orbOpen", "camino",
+})
 SOLAPE=0.32      # s que la salida se superpone con la entrada de la siguiente
 SOLAPE_DISSOLVE=0.40   # s del fundido cruzado (transicion "dissolve")
 SOLAPE_PRE=0.0   # s de fundido de salida ANTES del corte (0: sale desde el corte)
@@ -797,12 +803,15 @@ def _tipo_escena(e):
 def transicion_demo(entrante, saliente=None):
     """Transición recomendada al encadenar demos / muestras / catálogo.
 
-    Prefer `dissolve` si la entrante está en ENTRADA_ANTI_FLASH (corte seco →
-    flash de luminancia medido). No pisa un `transicion` ya declarado.
-    `saliente` queda por si un día se filtra dens→clara; hoy basta la entrante.
+    Prefer `dissolve` si la entrante está en ENTRADA_ANTI_FLASH, o si la
+    saliente es densa (`SALIENTE_DENSA`) y la entrante es una clara (dens→clara).
+    No pisa un `transicion` ya declarado.
     """
     et = _tipo_escena(entrante)
     if et in ENTRADA_ANTI_FLASH:
+        return "dissolve"
+    st = _tipo_escena(saliente)
+    if st in SALIENTE_DENSA and et and et not in SALIENTE_DENSA:
         return "dissolve"
     return None
 
@@ -7588,7 +7597,7 @@ def respiracion(e,t):
     if _CAMARA["activa"]:
         # trayectoria global: continua por construcción (mismo t -> misma escala)
         dx,_dy_rec=_offset_camara(t)
-        return (_escala_camara(t), _CAMARA["flota"]*math.sin(2*math.pi*0.3*t), dx)
+        return (_escala_camara(t), flota(t, 0, _CAMARA["flota"], FLOTA_HZ), dx)
     dt=max(0.0,t-e["from"])
     dur=max(0.5,e.get("to",e["from"]+4.0)-e["from"])
     # ease_in_out (una curva canónica): arranca y llega sin tirón; pasado el

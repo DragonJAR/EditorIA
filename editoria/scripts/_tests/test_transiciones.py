@@ -118,6 +118,14 @@ class TestTransiciones(unittest.TestCase):
         self.assertEqual(R.transicion_demo("callout", "cadena"), "dissolve")
         self.assertEqual(R.transicion_demo("camino"), "dissolve")
         self.assertIsNone(R.transicion_demo("bars", "stats"))
+        # dens → clara: la saliente llena el cuadro y la entrante no está
+        # en ENTRADA_ANTI_FLASH (stats, frase, lista, cartel).
+        self.assertEqual(R.transicion_demo("stats", "kenburns"), "dissolve")
+        self.assertEqual(R.transicion_demo("frase", "confetti"), "dissolve")
+        self.assertEqual(R.transicion_demo("lista", "hero"), "dissolve")
+        self.assertEqual(R.transicion_demo("cartel", "camino"), "dissolve")
+        self.assertIsNone(R.transicion_demo("cartel", "lista"))
+        self.assertIsNone(R.transicion_demo("bars", "frase"))
         plan = R.aplicar_transiciones_demo([
             {"tipo": "cadena", "from": 0, "to": 4},
             {"tipo": "callout", "from": 4, "to": 8},

@@ -368,9 +368,10 @@ El movimiento de cámara convierte un layout plano en un espacio.
   (círculo → botón → logo), por color, por movimiento (el objeto sale por la
   derecha y el siguiente entra con la misma velocidad desde la izquierda).
 - **Anti-flash en demos/catálogo:** si un corte seco salta luminancia
-  (captura clara, cuadro casi vacío→contenido, dens→clara), la entrante
-  lleva `"transicion": "dissolve"` (u otra fluida). Fuente única:
-  `render_plan.ENTRADA_ANTI_FLASH` + `transicion_demo` /
+  (captura clara, cuadro casi vacío→contenido, o saliente densa → clara),
+  la entrante lleva `"transicion": "dissolve"` (u otra fluida). Fuente única:
+  `render_plan.ENTRADA_ANTI_FLASH` y `SALIENTE_DENSA` (kenburns, confetti,
+  hero, demo, orbOpen, camino) vía `transicion_demo` /
   `aplicar_transiciones_demo`. No sustituye el idioma del pack en piezas
   reales; solo evita el destello en muestras encadenadas.
 - Transiciones "de efecto" (mancha, glitch, zoom-blur) como máximo 1–2 por

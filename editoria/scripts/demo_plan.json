@@ -1,6 +1,7 @@
 {
- "_nota": "Plan demo del renderizador EditorIA: 6 escenas, ~30s, en modo libre (paleta neutra). Para una marca: agregar \"brand\": \"brand/mi_marca.json\" o usar --brand.",
+ "_nota": "Plan demo del renderizador EditorIA: 6 escenas, ~30s, en modo libre (paleta neutra). Hilo con siguiente y cámara de pieza. Para una marca: agregar \"brand\": \"brand/mi_marca.json\" o usar --brand.",
  "duracion": 30.37,
+ "camara": {"z0": 1.0, "z1": 1.06, "flota": 6},
  "escenas": [
   {
    "at": {
@@ -29,6 +30,7 @@
    ],
    "tipo": "apertura",
    "to": 4.33,
+   "siguiente": "falta ver cómo se junta",
    "voz": "¿Editar video toma horas. Ya es automático."
   },
   {
@@ -62,15 +64,14 @@
    "rotulo": "Tus ideas, *un solo editor*",
    "tipo": "canales",
    "to": 9.13,
+   "siguiente": "falta oírlo pedido en voz",
    "voz": "Tus ideas, un solo editor. Guion, voz y música juntos."
   },
   {
    "at": {
     "rotulo": 9.430000000000001
    },
-   "cliente": "Ana",
    "from": 9.13,
-   "iniciales": "AR",
    "link": {
     "at": 12.73,
     "monto": "10x más rápido",
@@ -91,6 +92,7 @@
    "rotulo": "Pregunta *y recibe*",
    "tipo": "chat",
    "to": 14.33,
+   "siguiente": "falta soltar el peso de las horas",
    "voz": "Pregunta y recibe. La IA edita mientras tú creas."
   },
   {
@@ -111,6 +113,7 @@
    ],
    "tipo": "pildoras",
    "to": 17.17,
+   "siguiente": "falta la cifra que lo paga",
    "voz": "Adiós a las horas de edición."
   },
   {
@@ -134,6 +137,7 @@
    "tipo": "remate",
    "to": 21.87,
    "transicion": "mancha",
+   "siguiente": "falta firmar con la marca",
    "voz": "¡Tú creas! EditorIA edita. Diez veces más rápido."
   },
   {
