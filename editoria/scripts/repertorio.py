@@ -100,7 +100,7 @@ def _producir_tecnica(fila):
     doc = str((fila or {}).get("producir") or "").strip()
     tid = (fila or {}).get("id")
     if tid in _ids_motores_externos():
-        receta = f"python scripts/motores_externos.py receta --id {tid}"
+        receta = f"python3 scripts/motores_externos.py receta --id {tid}"
         return f"{receta} · {doc}" if doc else receta
     return doc
 
@@ -206,9 +206,9 @@ def _producir_caption(fila):
     cid = fila["id"]
     if fila.get("preferir") == "nativo":
         return fila.get("ruta") or (
-            f"python scripts/captions_identidades.py receta --id {cid}"
+            f"python3 scripts/captions_identidades.py receta --id {cid}"
         )
-    return f"python scripts/captions_identidades.py receta --id {cid}"
+    return f"python3 scripts/captions_identidades.py receta --id {cid}"
 
 
 def opciones(intencion, datos=None, efectos=None, gestos=None, captions=None):
@@ -244,7 +244,7 @@ def opciones(intencion, datos=None, efectos=None, gestos=None, captions=None):
             "nativo": fila.get("nativo"),
             "producir": (
                 fila.get("nativo") if preferir == "nativo"
-                else f"python scripts/efectos_talking_head.py receta --fx {eid}"
+                else f"python3 scripts/efectos_talking_head.py receta --fx {eid}"
             ),
             "aliases": fila.get("aliases", []),
             "keywords": fila.get("keywords", []),
@@ -429,47 +429,121 @@ def demo_de(opcion):
     return {"via": "escena", "tipo": "frase", "id": oid, "motor": motor}
 
 
+def _norm_token(s):
+    """Id comparable: casefold y sin separadores `_`/`-` (`orb-open` ≡ `orbOpen`)."""
+    return re.sub(r"[-_]+", "", (s or "").strip().casefold())
+
+
+def _opcion_efecto(e):
+    preferir = e.get("preferir", "externo")
+    return {
+        "id": e["id"],
+        "motor": MOTOR_NATIVO if preferir == "nativo" else MOTOR_EFECTO,
+        "intenciones": e.get("intenciones", []),
+        "firma": e.get("firma", ""),
+        "preferir": preferir,
+        "nativo": e.get("nativo"),
+        "producir": (
+            e.get("nativo") if preferir == "nativo"
+            else f"python3 scripts/efectos_talking_head.py receta --fx {e['id']}"
+        ),
+        "ocasion": e.get("ocasion", ""),
+        "no_usar": str(e.get("no_usar") or "").strip(),
+        "pedido": f"repertorio.py resolver --id {e['id']}",
+        "perillas": _perillas(e.get("adaptar")),
+    }
+
+
+def _opcion_gesto(t):
+    return {
+        "id": t["id"],
+        "motor": MOTOR_GESTO,
+        "intenciones": t.get("intenciones", []),
+        "firma": t.get("firma", ""),
+        "motor_produccion": t.get("motor", "plan"),
+        "motores_alt": t.get("motores_alt", []),
+        "producir": t.get("adaptar", ""),
+        "empleo": t.get("empleo", []),
+        "ocasion": t.get("ocasion", ""),
+        "no_usar": str(t.get("no_usar") or "").strip(),
+        "pedido": f"repertorio.py resolver --id {t['id']}",
+        "perillas": _perillas(t.get("numeros"), t.get("adaptar")),
+    }
+
+
+def _opcion_caption(c):
+    return {
+        "id": c["id"],
+        "motor": MOTOR_CAPTION,
+        "intenciones": c.get("intenciones", []),
+        "firma": c.get("firma", ""),
+        "preferir": c.get("preferir"),
+        "producir": _producir_caption(c),
+        "ocasion": c.get("ocasion", ""),
+        "no_usar": str(c.get("no_usar") or "").strip(),
+        "pedido": f"repertorio.py resolver --id {c['id']}",
+        "perillas": _perillas(c.get("adaptar")),
+    }
+
+
+def _fila_escena_resuelta(sid, datos):
+    meta = (datos.get("detalle_escenas") or {}).get(sid) or {}
+    return _fila_escena(
+        sid, meta, intencion_de(sid, datos),
+        [a for a, d in alias_escenas(datos).items() if d == sid],
+    )
+
+
 def resolver(nombre, datos=None, efectos=None, gestos=None, captions=None):
-    """Normaliza nombre/alias → opción del catálogo único (o None)."""
+    """Normaliza nombre/alias → opción del catálogo único (o None).
+
+    El id canónico gana sobre cualquier alias (una escena `lista` no cae
+    en `pasos`; un efecto `checklist` no cae en `constancia`). Escenas:
+    casefold y `_` ≡ `-` (`Bars`, `rotulo-inferior`, `orb-open`).
+    """
     datos = datos or cargar()
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
-    clave = (nombre or "").strip().lower().replace("_", "-")
-    if not clave:
+    bruto = (nombre or "").strip()
+    token = _norm_token(bruto)
+    if not token:
         return None
-    # escenas: ids del motor (pueden ser camelCase: orbOpen) o su alias
-    # (`alias_escenas`: «barras» → bars, «dona» → pie)
     tipos = catalogo()
-    nombre = alias_escenas(datos).get(clave.replace("-", "_"), nombre)
-    if nombre in tipos:
-        ints = intencion_de(nombre, datos)
-        meta = (datos.get("detalle_escenas") or {}).get(nombre) or {}
-        return _fila_escena(nombre, meta, ints,
-                            [a for a, d in alias_escenas(datos).items() if d == nombre])
-    # efectos + looks + aliases
+    por_norm = {}
+    for sid in tipos:
+        por_norm.setdefault(_norm_token(sid), sid)
+
+    # 1. id canónico de escena, antes de alias_escenas
+    sid = por_norm.get(token)
+    if sid:
+        return _fila_escena_resuelta(sid, datos)
+
+    # 2. id canónico de efecto / gesto / caption / técnica, antes de alias
     for e in efectos.get("efectos", []):
-        ids = {e["id"]} | {a.lower() for a in e.get("aliases", [])}
-        if clave in ids or clave == e["id"]:
-            preferir = e.get("preferir", "externo")
-            return {
-                "id": e["id"],
-                "motor": MOTOR_NATIVO if preferir == "nativo" else MOTOR_EFECTO,
-                "intenciones": e.get("intenciones", []),
-                "firma": e.get("firma", ""),
-                "preferir": preferir,
-                "nativo": e.get("nativo"),
-                "producir": (
-                    e.get("nativo") if preferir == "nativo"
-                    else f"python scripts/efectos_talking_head.py receta --fx {e['id']}"
-                ),
-                "ocasion": e.get("ocasion", ""),
-                "no_usar": str(e.get("no_usar") or "").strip(),
-                "pedido": f"repertorio.py resolver --id {e['id']}",
-                "perillas": _perillas(e.get("adaptar")),
-            }
+        if _norm_token(e.get("id")) == token:
+            return _opcion_efecto(e)
+    for t in gestos.get("tecnicas", []):
+        if _norm_token(t.get("id")) == token:
+            return _opcion_gesto(t)
+    for c in captions.get("identidades", []):
+        if _norm_token(c.get("id")) == token:
+            return _opcion_caption(c)
+    for t in _tecnicas(datos):
+        if _norm_token(t.get("id")) == token:
+            return _fila_tecnica(t)
+
+    # 3. alias de escena («barras» → bars, «dona» → pie)
+    for alias, destino in alias_escenas(datos).items():
+        if _norm_token(alias) == token and destino in tipos:
+            return _fila_escena_resuelta(destino, datos)
+
+    # 4. aliases del resto de capas + looks nombrados
+    for e in efectos.get("efectos", []):
+        if any(_norm_token(a) == token for a in e.get("aliases", [])):
+            return _opcion_efecto(e)
     for look in efectos.get("looks_nombrados", []):
-        if clave == look["id"]:
+        if _norm_token(look.get("id")) == token:
             base = resolver(look["de"], datos, efectos, gestos, captions)
             if base:
                 base = dict(base)
@@ -477,40 +551,13 @@ def resolver(nombre, datos=None, efectos=None, gestos=None, captions=None):
                 base["firma"] = look.get("firma", base.get("firma"))
             return base
     for t in gestos.get("tecnicas", []):
-        ids = {t["id"]} | {a.lower().replace("_", "-") for a in t.get("aliases", [])}
-        if clave in ids:
-            return {
-                "id": t["id"],
-                "motor": MOTOR_GESTO,
-                "intenciones": t.get("intenciones", []),
-                "firma": t.get("firma", ""),
-                "motor_produccion": t.get("motor", "plan"),
-                "motores_alt": t.get("motores_alt", []),
-                "producir": t.get("adaptar", ""),
-                "empleo": t.get("empleo", []),
-                "ocasion": t.get("ocasion", ""),
-                "no_usar": str(t.get("no_usar") or "").strip(),
-                "pedido": f"repertorio.py resolver --id {t['id']}",
-                "perillas": _perillas(t.get("numeros"), t.get("adaptar")),
-            }
+        if any(_norm_token(a) == token for a in t.get("aliases", [])):
+            return _opcion_gesto(t)
     for c in captions.get("identidades", []):
-        ids = {c["id"]} | {a.lower().replace("_", "-") for a in c.get("aliases", [])}
-        if clave in ids:
-            return {
-                "id": c["id"],
-                "motor": MOTOR_CAPTION,
-                "intenciones": c.get("intenciones", []),
-                "firma": c.get("firma", ""),
-                "preferir": c.get("preferir"),
-                "producir": _producir_caption(c),
-                "ocasion": c.get("ocasion", ""),
-                "no_usar": str(c.get("no_usar") or "").strip(),
-                "pedido": f"repertorio.py resolver --id {c['id']}",
-                "perillas": _perillas(c.get("adaptar")),
-            }
+        if any(_norm_token(a) == token for a in c.get("aliases", [])):
+            return _opcion_caption(c)
     for t in _tecnicas(datos):
-        ids = {t["id"]} | {a.lower().replace("_", "-") for a in t.get("aliases", [])}
-        if clave in ids or nombre == t["id"]:
+        if any(_norm_token(a) == token for a in t.get("aliases", [])):
             return _fila_tecnica(t)
     return None
 
@@ -744,6 +791,60 @@ def validar(datos=None, tipos=None, efectos=None, gestos=None, captions=None):
     for c in sorted(choque):
         malos.append(f"id '{c}' choca entre capas del catálogo único "
                      "(escena/efecto/gesto/caption/tecnica deben ser disjuntos)")
+
+    # Un alias no puede tapar un id canónico ni repetirse entre capas.
+    ids_norm = {}
+    for capa, conjunto in (
+        ("escena", tipos), ("efecto", fx_ids), ("gesto", g_ids),
+        ("caption", cap_ids), ("tecnica", tec_ids),
+    ):
+        for i in conjunto:
+            n = _norm_token(i)
+            prev = ids_norm.get(n)
+            if prev and prev[1] != i:
+                malos.append(
+                    f"id '{i}' ({capa}) se confunde con '{prev[1]}' ({prev[0]}) "
+                    "al normalizar casefold/_/-"
+                )
+            else:
+                ids_norm[n] = (capa, i)
+
+    def _anotar_alias(capa, alias, destino, vistos):
+        n = _norm_token(alias)
+        if not n:
+            malos.append(f"alias {capa} vacío")
+            return
+        if n in ids_norm:
+            duenio, iid = ids_norm[n]
+            # «orbopen» → orbOpen es grafía del mismo id, no una sombra.
+            if _norm_token(destino) != _norm_token(iid):
+                malos.append(
+                    f"alias {capa}.{alias} choca con id '{iid}' ({duenio})"
+                )
+        prev = vistos.get(n)
+        if prev and (prev[0] != capa or prev[2] != destino):
+            malos.append(
+                f"alias '{alias}' ({capa}→{destino}) choca con "
+                f"'{prev[1]}' ({prev[0]}→{prev[2]})"
+            )
+        else:
+            vistos[n] = (capa, alias, destino)
+
+    vistos_alias = {}
+    for alias, destino in alias_escenas(datos).items():
+        _anotar_alias("escena", alias, destino, vistos_alias)
+    for e in efectos.get("efectos", []):
+        for alias in e.get("aliases") or []:
+            _anotar_alias("efecto", alias, e.get("id"), vistos_alias)
+    for t in gestos.get("tecnicas", []):
+        for alias in t.get("aliases") or []:
+            _anotar_alias("gesto", alias, t.get("id"), vistos_alias)
+    for c in captions.get("identidades", []):
+        for alias in c.get("aliases") or []:
+            _anotar_alias("caption", alias, c.get("id"), vistos_alias)
+    for t in _tecnicas(datos):
+        for alias in t.get("aliases") or []:
+            _anotar_alias("tecnica", alias, t.get("id"), vistos_alias)
 
     return malos
 

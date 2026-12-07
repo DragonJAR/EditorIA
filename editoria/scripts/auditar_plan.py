@@ -360,8 +360,12 @@ def sugerir_tipo(tipo):
     «dona», «cita»): alias del repertorio (`alias_escenas`) y, si no, el más
     parecido. None si nada se parece."""
     import difflib
+    # Id canónico (y alias ya resueltos) antes que un parecido difuso.
+    res = REP.resolver(str(tipo).strip())
+    if res and res.get("motor") == REP.MOTOR_ESCENA:
+        return res["id"]
     alias = REP.alias_escenas()
-    t = str(tipo).strip().lower()
+    t = str(tipo).strip().lower().replace("-", "_")
     if t in alias:
         return alias[t]
     por_minus = {x.lower(): x for x in TIPOS_VALIDOS}

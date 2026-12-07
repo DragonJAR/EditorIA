@@ -148,12 +148,14 @@ validador la renderiza en cada corrida y exige que quepa en la zona segura
 - `check()`: check dibujado (el glifo ✓ no existe en todas las fuentes).
 - `COLUMNA` (chat, leads, handoff): en 16:9 se componen a 1080 px de ancho,
   centradas — una conversación de 1920 px no se lee.
-- `A_SANGRE` (kenburns, confeti): el fondo cubre el cuadro a propósito; no
+- `A_SANGRE` (kenburns, confetti): el fondo cubre el cuadro a propósito; no
   se encogen y su texto va en la zona segura.
-- Respiración de cámara común en `componer` (push-in 1 %/s hasta 5 % +
-  flotación de 6 px): ningún hold queda congelado. Exentas las de
-  `CAMARA_PROPIA`; `QUIETAS` (rótulo inferior) se queda quieta mientras se
-  lee; `"respira": false` la apaga por escena.
+- Respiración de cámara común en `componer` (push-in `EMPUJE` = 6 % a lo
+  largo de toda la escena, `ease_in_out`, más flotación de 6 px; ver
+  `animacion.md` §5): ningún hold queda congelado. Exentas las de
+  `CAMARA_PROPIA`; `QUIETAS` (rótulo inferior) va sin push-in ni eventos,
+  con micro-flotación `vida` (no congelado); `"respira": false` la apaga
+  por escena.
 **Marca-blanca**: el color viene del brand pack (`brand/*.json`); sin pack,
 se usa el `ACENTO` neutro del renderer.
 
@@ -290,7 +292,8 @@ quitar pasos, nunca acortar los holds de lectura.
 **`rotulo_inferior`** — Lower third: nombre + rol sobre panel, anclado a la
 izquierda (o `lado: der`) dentro del title-safe y elevado sobre la banda de
 UI en 9:16. Entra barra → nombre → rol (máscara que barre, stagger 0.12 s),
-queda quieto mientras se lee (3–5 s) y sale más rápido de lo que entró; el
+sin push-in ni eventos: micro-flotación `vida` mientras se lee (3–5 s), no
+congelado, y sale más rápido de lo que entró; el
 primer y el último frame quedan vacíos. Un nombre largo se encoge, nunca se
 sale del panel. `nombre`, `rol?`, `lado?`, `at{entra}`. Con `-o rotulo.mov`
 (o `.webm`) sale como overlay con alfa para el NLE u OBS; con `--datos` se
@@ -389,6 +392,9 @@ blanco.
 Es la versión **estática** de `frase` (que escribe palabra a palabra): para
 una afirmación que ya está escrita, el cartel.
 
+`texto` (la afirmación), `kicker?` (el rótulo de arriba), `icono?` (lupa,
+reloj, alerta, globo, codigo), `tam?`, `y?`, `sobre_cara?`, `at{panel, icono, texto}`.
+
 **`camino`** — El **camino**: una línea de luz que corre por la pieza y va
 encendiendo las estaciones que pasa. La cámara vuela con la cabeza (el mundo
 se escala y se desliza) y cada estación es un nodo 3D.
@@ -413,6 +419,13 @@ derecha del nodo, como el `timeline`): la misma `trazado`, los mismos
 encendido por la cabeza. Se queda horizontal si el plan fija `y`/`x0`/`x1`
 o si vuela la cámara de la pieza (su paneo es lateral).
 
+**El vuelo es de la pieza, no de la escena**: es el global `camara` (su
+paneo `x0`→`x1`) el que hace que la cámara viaje y el mundo se deslice. Si
+la escena volara por su cuenta, la zona segura mediría un mundo saliéndose
+del cuadro y la escena se encogería sola (medido: 0,72). Con la cámara
+global, el mundo se escapa del encuadre porque la cámara se ha ido, que es
+lo que pasa de verdad.
+
 **`subrayado`** — El **lema con su línea de luz debajo**: la línea es la
 línea base y se puede partir en varios colores. Es el cierre del reel de
 referencia: "One path," / "every skill." con la línea debajo, que se abre en
@@ -425,16 +438,6 @@ trazos dibujados de cinco maneras son cinco trazos que se desincronizan.
 `texto` (el lema), `color?`, `colores?` (la línea se parte en estos colores;
 `"serie"` = la `SERIE` de la marca, nunca un arcoíris a mano),
 `y?`, `tam?`, `grosor?`, `itálica?`, `at{texto, linea}`.
-
-**El vuelo es de la pieza, no de la escena**: es el global `camara` (su
-paneo `x0`→`x1`) el que hace que la cámara viaje y el mundo se deslice. Si
-la escena volara por su cuenta, la zona segura mediría un mundo saliéndose
-del cuadro y la escena se encogería sola (medido: 0,72). Con la cámara
-global, el mundo se escapa del encuadre porque la cámara se ha ido, que es
-lo que pasa de verdad.
-
-`texto` (la afirmación), `kicker?` (el rótulo de arriba), `icono?` (lupa,
-reloj, alerta, globo, codigo), `tam?`, `y?`, `sobre_cara?`, `at{panel, icono, texto}`.
 
 **`cartel`, `cadena` y `constancia` van abajo solo si hay cara debajo**: en
 un overlay (la pieza se compone sobre el video) o con `sobre_cara: true` en
@@ -512,15 +515,15 @@ Para añadir una nueva escena: componer con las primitivas DRY (`barra_h`,
 `imagen_ajustada`, `tarjeta_cristal`, `boton_halo`, `insignia_3d`) — NO duplicar lógica.
 Ver `references/scene-patterns-from-internet.md` para portar escenas validadas.
 
----
-
-→ Canónico: `references/escenas.md` · Dominio: escenas · Vecinos: `references/plan-video.md`, `references/intencion-escena.md`, `references/escenas-extendidas.md`
-
-### 42. Lista sin orden (1.11.2)
+### 42. Lista sin orden
 
 **`lista`** — Lista **sin orden**, sobria: una viñeta cuadrada de acento y el
 texto de cada punto, alineados a la izquierda y centrados como bloque en el
-centro común. Para beneficios, acciones o claves de una noticia donde el orden
-no importa (`pasos` numera; esta no). En 16:9 con más de 4 puntos, dos
-columnas. `titulo?`, `items[{titulo, texto?, at?}]` (o textos sueltos),
-`fuente?`, `at{rotulo,
+centro común. Para beneficios, acciones o claves donde el orden no importa
+(`pasos` numera; esta no). En 16:9 con más de 4 puntos, dos columnas.
+`titulo?`, `items[{titulo, texto?, at?}]` (o textos sueltos), `fuente?`,
+`at{rotulo, item0..n}`.
+
+---
+
+→ Canónico: `references/escenas.md` · Dominio: escenas · Vecinos: `references/plan-video.md`, `references/intencion-escena.md`, `references/escenas-extendidas.md`

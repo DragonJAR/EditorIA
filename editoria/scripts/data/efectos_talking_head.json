@@ -26,7 +26,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "Plan CVE con images=carpeta de covers; ventanas 1.5–4 s; never cover face",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx noise",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx noise",
    "aliases": [
     "the-noise"
    ],
@@ -51,7 +51,7 @@
    "preferir": "ambos",
    "nativo": "escena pasos (plan) si no hay cara que seguir",
    "adaptar": "CVE si hay talking-head; si es gráfica pura → repertorio pasos",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx lineup",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx lineup",
    "aliases": [
     "the-lineup"
    ],
@@ -76,7 +76,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE locked-on; zoom≤2; poner antes que overlays en el plan apilado",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx locked-on",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx locked-on",
    "aliases": [],
    "keywords": [
     "brackets",
@@ -98,7 +98,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE orbit + carpeta images; count/speed/size; no vendorizar assets ajenos",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx orbit",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx orbit",
    "aliases": [],
    "keywords": [
     "orbitar",
@@ -120,7 +120,7 @@
    "preferir": "ambos",
    "nativo": "camara / kenburns / demo zoom en plan si no hay footage",
    "adaptar": "CVE lean-in anclado a word-time (words.py); nativo: at de camara en el beat",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx lean-in",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx lean-in",
    "aliases": [],
    "keywords": [
     "punch-in",
@@ -141,7 +141,7 @@
    "preferir": "externo",
    "nativo": "frase / remate tipográfico en plan si no hay persona",
    "adaptar": "CVE con segmentación (behind); color/font del pack, no del demo",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx backdrop-word",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx backdrop-word",
    "aliases": [
     "backdrop"
    ],
@@ -165,7 +165,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE spotlight; look=sparkle → glitter-spotlight; push suave",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx spotlight",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx spotlight",
    "aliases": [],
    "keywords": [
     "luces",
@@ -188,7 +188,7 @@
    "preferir": "ambos",
    "nativo": "escena constancia / pasos / the-bill visual → plan lista",
    "adaptar": "CVE si debe sentarse detrás/arriba de la cara; si no → constancia/pasos",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx the-bill",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx the-bill",
    "aliases": [
     "bill"
    ],
@@ -212,7 +212,7 @@
    "preferir": "nativo",
    "nativo": "scripts/ffmpeg_tools/grade.py y look.py",
    "adaptar": "Usar grade/look de EditorIA; CVE moody solo si ya se está en pipeline CVE apilado",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx moody",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx moody",
    "aliases": [],
    "keywords": [
     "grade",
@@ -235,7 +235,7 @@
    "preferir": "ambos",
    "nativo": "montaje wipe / variantes A-B si no necesita cara",
    "adaptar": "CVE swipe+grade after; nativo: montaje o variantes de share-copy",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx swipe",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx swipe",
    "aliases": [],
    "keywords": [
     "before after",
@@ -257,7 +257,7 @@
    "preferir": "ambos",
    "nativo": "escena constancia / pasos (checklist conceptual)",
    "adaptar": "CVE con ticks en segundos de palabra; nativo: constancia o pasos en plan",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx todo",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx todo",
    "aliases": [
     "to-do",
     "the-todo",
@@ -283,7 +283,7 @@
    "preferir": "externo",
    "nativo": "escena chat si es hilo de mensajes genérico",
    "adaptar": "CVE comment-box; copy real del brief; no chrome de marca ajena",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx comment-box",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx comment-box",
    "aliases": [
     "comment"
    ],
@@ -305,7 +305,7 @@
    "preferir": "externo",
    "nativo": "boton_halo / hero CTA en plan si es gráfica",
    "adaptar": "CVE tap con at=segundo del flip; color del pack",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx tap",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx tap",
    "aliases": [
     "follow",
     "the-tap"
@@ -329,7 +329,7 @@
    "preferir": "ambos",
    "nativo": "hand_draw.py + freeze (montaje) si el trazo es offline",
    "adaptar": "CVE pause-point en talking-head; nativo: freeze + hand-draw overlay",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx pause-point",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx pause-point",
    "aliases": [
     "pause",
     "pause-and-point"
@@ -354,7 +354,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE uninstall; ventanas cortas; no abusar (un loud por pieza)",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx uninstall",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx uninstall",
    "aliases": [],
    "keywords": [
     "glitch",
@@ -377,7 +377,7 @@
    "preferir": "externo",
    "nativo": "componer.py --marco si solo es caja tipográfica",
    "adaptar": "CVE reel-frame + handle; nativo: marco de componer sin face-shrink",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx reel-frame",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx reel-frame",
    "aliases": [],
    "keywords": [
     "marco reel",
@@ -399,7 +399,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE rain con text=keys|; count moderado; detrás (behind)",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx shortcut-rain",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx shortcut-rain",
    "aliases": [
     "rain"
    ],
@@ -423,7 +423,7 @@
    "preferir": "ambos",
    "nativo": "sello tipográfico en plan (reject visual) / remate",
    "adaptar": "CVE stamp con angle; nativo: tipografía de impacto en escena remate/frase",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx reject-stamp",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx reject-stamp",
    "aliases": [
     "stamp"
    ],
@@ -448,9 +448,9 @@
    "preferir": "ambos",
    "nativo": "escena countdown del catálogo",
    "adaptar": "Si no hay talking-head → countdown nativo; si sí y debe flotar sobre cara → CVE",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx countdown-flip",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx countdown-flip",
    "aliases": [
-    "countdown"
+    "cuenta-atras-flip"
    ],
    "keywords": [
     "cuenta atras",
@@ -471,7 +471,7 @@
    "preferir": "externo",
    "nativo": "transición iris/mancha del plan si es gráfica",
    "adaptar": "CVE rabbit-hole; ratio/speed/spin contenidos; un uso por pieza",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx rabbit-hole",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx rabbit-hole",
    "aliases": [],
    "keywords": [
     "tunel",
@@ -493,7 +493,7 @@
    "preferir": "externo",
    "nativo": "hero / cover tipográfico en plan si no hay persona",
    "adaptar": "CVE cover-star; look=editorial para serif; copy del brief/pack",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx cover-star",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx cover-star",
    "aliases": [
     "cover"
    ],
@@ -518,7 +518,7 @@
    "preferir": "ambos",
    "nativo": "hand-draw.md + hand_draw.py para overlay offline",
    "adaptar": "CVE scribble con face guard; nativo: trazo suavizado → PNG → montaje",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx scribble",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx scribble",
    "aliases": [],
    "keywords": [
     "garabato",
@@ -541,7 +541,7 @@
    "preferir": "ambos",
    "nativo": "primitiva tarjeta_cristal + bento/hero/stats",
    "adaptar": "CVE si debe flotar tras/alrededor de cara; nativo: bento/stats + tarjeta_cristal",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx glass-widgets",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx glass-widgets",
    "aliases": [
     "glass",
     "widgets"
@@ -566,7 +566,7 @@
    "preferir": "externo",
    "nativo": "red-collage tipográfico en plan (frase+acento) sin cara",
    "adaptar": "CVE; tipografía y rojo del pack (no copiar el demo del repo)",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx red-collage",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx red-collage",
    "aliases": [
     "collage"
    ],
@@ -590,7 +590,7 @@
    "preferir": "externo",
    "nativo": "split layout / headline en HyperFrames o plan",
    "adaptar": "CVE split-headline; hl=palabra destacada; pill opcional",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx split-headline",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx split-headline",
    "aliases": [
     "split"
    ],
@@ -614,9 +614,9 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE; paleta del pack gana sobre lavanda demo; no forzar si hay marca fuerte",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx pastel-word",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx pastel-word",
    "aliases": [
-    "pastel"
+    "pastel-tipografia"
    ],
    "keywords": [
     "pastel",
@@ -638,7 +638,7 @@
    "preferir": "ambos",
    "nativo": "demo (cursor+onda_clic) + pills en plan",
    "adaptar": "CVE con images; nativo: escena demo para el clic + chips",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx check-pills",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx check-pills",
    "aliases": [
     "pills"
    ],
@@ -663,9 +663,9 @@
    "preferir": "ambos",
    "nativo": "escena timeline del catálogo (datos/proceso)",
    "adaptar": "CVE para grade+UI sobre cara; nativo: timeline de datos en plan",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx edit-timeline",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx edit-timeline",
    "aliases": [
-    "timeline",
+    "timeline-edicion",
     "auto-edit"
    ],
    "keywords": [
@@ -689,7 +689,7 @@
    "preferir": "ambos",
    "nativo": "frase / headline tipográfico en plan",
    "adaptar": "CVE con zoom; nativo: frase + placa_texto",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx headline-box",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx headline-box",
    "aliases": [
     "headline"
    ],
@@ -712,7 +712,7 @@
    "preferir": "externo",
    "nativo": "stats/ranking si son cifras sin grid de media",
    "adaptar": "CVE + images + count/label; cifras reales del brief",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx profile-wall",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx profile-wall",
    "aliases": [
     "wall"
    ],
@@ -736,7 +736,7 @@
    "preferir": "ambos",
    "nativo": "escena ranking / versus",
    "adaptar": "CVE para talking-head; nativo: ranking del catálogo",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx tier-list",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx tier-list",
    "aliases": [
     "tiers",
     "tier"
@@ -760,7 +760,7 @@
    "preferir": "ambos",
    "nativo": "escena oferta + montaje split / PiP",
    "adaptar": "CVE broll-split; nativo: oferta + montaje pantalla partida",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx broll-split",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx broll-split",
    "aliases": [
     "broll",
     "b-roll"
@@ -786,7 +786,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE phone-fan + images + text líneas|; covers propios",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx phone-fan",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx phone-fan",
    "aliases": [
     "fan"
    ],
@@ -810,7 +810,7 @@
    "preferir": "externo",
    "nativo": "mask reveal / particulas en plan o HyperFrames",
    "adaptar": "CVE dot-reveal; color del pack; cell según res",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx dot-reveal",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx dot-reveal",
    "aliases": [
     "dots"
    ],
@@ -833,7 +833,7 @@
    "preferir": "externo",
    "nativo": "stats + headline stack tipográfico",
    "adaptar": "CVE text=headline::meta|; total/label reales",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx headline-wall",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx headline-wall",
    "aliases": [
     "headlines"
    ],
@@ -857,7 +857,7 @@
    "preferir": "ambos",
    "nativo": "constancia / pasos",
    "adaptar": "CVE checklist con step::meta|; nativo: constancia o pasos",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx checklist",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx checklist",
    "aliases": [
     "tasks"
    ],
@@ -880,7 +880,7 @@
    "preferir": "ambos",
    "nativo": "gauge/bars/stats + tarjeta_cristal",
    "adaptar": "CVE bajo chin o look=bento detrás; nativo: gauge/bars + cristal",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx liquid-glass-graph",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx liquid-glass-graph",
    "aliases": [
     "liquid-glass",
     "glass-graph"
@@ -905,7 +905,7 @@
    "preferir": "externo",
    "nativo": "3d.md / HyperFrames carousel si no hay cara",
    "adaptar": "CVE carousel-spin; turns contenidos; images propias",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx carousel-spin",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx carousel-spin",
    "aliases": [
     "carousel"
    ],
@@ -929,7 +929,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE match-cut anclado a word-time; color del pack",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx match-cut",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx match-cut",
    "aliases": [
     "match"
    ],
@@ -952,7 +952,7 @@
    "preferir": "ambos",
    "nativo": "pasos / demo de toggles en UI plan o HyperFrames",
    "adaptar": "CVE ticks por segundo; pos=below|behind; nativo: UI en HyperFrames",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx apple-toggles",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx apple-toggles",
    "aliases": [
     "toggles"
    ],
@@ -977,7 +977,7 @@
    "preferir": "externo",
    "nativo": "typewriter / frase con glow en plan",
    "adaptar": "CVE led-sign; color/pack; push opcional",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx led-sign",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx led-sign",
    "aliases": [
     "led"
    ],
@@ -1002,7 +1002,7 @@
    "preferir": "ambos",
    "nativo": "camara global / kenburns en plan",
    "adaptar": "CVE slow-push zoom≤2; nativo: camara del plan con blur de fondo vía componer",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx slow-push",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx slow-push",
    "aliases": [
     "push",
     "push-in"
@@ -1028,7 +1028,7 @@
    "preferir": "externo",
    "nativo": "stats dual + camara si es gráfica pura",
    "adaptar": "CVE ots; text y to con dos valores; zoom default 2",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx over-the-shoulder-zoom",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx over-the-shoulder-zoom",
    "aliases": [
     "ots",
     "shoulder-zoom",
@@ -1053,7 +1053,7 @@
    "preferir": "ambos",
    "nativo": "escena chat",
    "adaptar": "CVE messages si debe flotar sobre footage; nativo: chat del catálogo",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx messages",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx messages",
    "aliases": [
     "imessage",
     "texts",
@@ -1077,7 +1077,7 @@
    "preferir": "externo",
    "nativo": null,
    "adaptar": "CVE place-in-grid + images + views|; cifra 9ª = la del hablante",
-   "ruta": "python scripts/efectos_talking_head.py receta --fx place-in-grid",
+   "ruta": "python3 scripts/efectos_talking_head.py receta --fx place-in-grid",
    "aliases": [
     "grid",
     "profile-grid"

@@ -91,10 +91,10 @@ motion-design, MIT — sin skill paralela):
 
 | Personalidad | Duración típica UI | Overshoot | Encaje EditorIA |
 |---|---|---|---|
-| Lúdica | 150–300 ms | 10–20 % | rol `pop` / squash alto de `fluidez.md` |
+| Lúdica | 150–300 ms | hasta 8–10 % en el acento | rol `pop` / squash alto de `fluidez.md`; el 10–20 % de UI genérica no aplica al motor |
 | Premium | 350–600 ms | 0 % | ease suave, sin rebote |
 | Corporativa | 200–400 ms | 0–3 % | default UI / dashboard |
-| Enérgica | 100–250 ms | 15–30 % | acentos cortos; no metrónomo |
+| Enérgica | 100–250 ms | hasta 8–10 % en el acento | acentos cortos; el 15–30 % de UI genérica no aplica al motor |
 
 **Regla del tercio:** un viaje no recorre más de ~⅓ del lienzo sin llave
 intermedia; con 3+ elementos, como máximo ~⅓ en movimiento activo a la vez.
@@ -377,13 +377,14 @@ El movimiento de cámara convierte un layout plano en un espacio.
   pieza, y motivadas por la historia. `render_plan.py` aplica el
   presupuesto automáticamente.
 - Lo que una máscara (iris, mancha) revela es la ENTRANTE desde su primer
-  `at`: 42 de 45 muestras ya arrancan a ≤ 0,3 s (el rótulo, a 0,2 s). No se
+  `at`: 41 de 46 muestras ya arrancan a ≤ 0,3 s (el rótulo, a 0,2 s). No se
   adelanta la coreografía por defecto tras una máscara: el contenido
   entraría A LA VEZ que la máscara abre (dos movimientos en el mismo
   instante, no un momento) y movería tiempos que el plan sincroniza con la
-  voz. Las tres que abren más tarde (`listo` 0,4 s, `orbOpen` 0,8 s,
-  `final` 0,9 s) lo hacen a propósito; si la pieza las pone tras una
-  máscara, el plan les fija un `at` temprano.
+  voz. Las cinco que abren más tarde (`stats` 0,32 s, `listo` 0,4 s,
+  `orbOpen` 0,8 s, `final` 0,9 s, `medianoche` 1,2 s) lo hacen a propósito;
+  tras máscara, `medianoche` deja ~1,2 s sin contenido propio. Si la pieza
+  las pone tras una máscara, el plan les fija un `at` temprano.
 - Sonido: toda transición visible lleva su evento sonoro (whoosh, golpe o
   silencio deliberado; ver `sfx.md`).
 

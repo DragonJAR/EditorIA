@@ -176,7 +176,7 @@ def _cmd_resolver(args):
     else:
         print(mid)
         print(m["doc"])
-        print(f"python scripts/motores_externos.py receta --id {mid}")
+        print(f"python3 scripts/motores_externos.py receta --id {mid}")
     return 0
 
 

@@ -114,7 +114,8 @@ Aplicar a cada escena antes de entregar.
   salvo que el brand pack las habilite.
 - **Diagramas vivos**: si el diagrama se dibuja en ~1s y su bloque dura 10s+,
   necesita movimiento idle continuo (nodos que respiran/flotan, dots viajando,
-  pulsos avanzando). Nada quieto más de ~2s tras aparecer. Las aristas se
+  pulsos avanzando). Nada quieto más de 1 s tras aparecer (racha sin
+  movimiento medible; `medir_animacion.quieto`). Las aristas se
   re-dibujan cada frame siguiendo los centros flotantes.
 
 ## Verificación

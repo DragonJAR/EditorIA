@@ -204,6 +204,30 @@ class TestCatalogoUnico(unittest.TestCase):
         # colisión CVE/escena: timeline es escena; edit-timeline es efecto
         self.assertEqual(REP.resolver("timeline")["motor"], REP.MOTOR_ESCENA)
         self.assertEqual(REP.resolver("edit-timeline")["motor"], REP.MOTOR_EFECTO)
+        self.assertEqual(REP.resolver("timeline-edicion")["id"], "edit-timeline")
+
+    def test_id_canonico_gana_al_alias(self):
+        """`lista` y `checklist` son ids del catálogo: un alias no los tapa."""
+        lista = REP.resolver("lista")
+        self.assertEqual(lista["id"], "lista")
+        self.assertEqual(lista["motor"], REP.MOTOR_ESCENA)
+        check = REP.resolver("checklist")
+        self.assertEqual(check["id"], "checklist")
+        self.assertNotEqual(check["motor"], REP.MOTOR_ESCENA)
+        self.assertEqual(REP.resolver("listado")["id"], "pasos")
+        self.assertEqual(REP.resolver("casillas")["id"], "constancia")
+        self.assertEqual(REP.resolver("Bars")["id"], "bars")
+        self.assertEqual(REP.resolver("rotulo-inferior")["id"], "rotulo_inferior")
+        self.assertEqual(REP.resolver("orb-open")["id"], "orbOpen")
+        self.assertEqual(REP.resolver("cuenta-atras-flip")["id"], "countdown-flip")
+        self.assertEqual(REP.resolver("pastel")["id"], "pie")
+        self.assertEqual(REP.resolver("pastel-tipografia")["id"], "pastel-word")
+
+    def test_validar_falla_si_un_alias_tapa_un_id(self):
+        datos = json.loads(json.dumps(REP.cargar()))
+        datos["alias_escenas"]["lista"] = "pasos"
+        malos = REP.validar(datos)
+        self.assertTrue(any("lista" in m and "choca" in m for m in malos), malos)
 
     def test_cada_escena_declara_ocasion(self):
         """detalle_escenas: la skill sabe DÓNDE poner cada escena del plan."""

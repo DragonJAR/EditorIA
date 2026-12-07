@@ -215,8 +215,8 @@ no es un menú paralelo). El catálogo por intención y el motor de cada opción
 se exponen aquí:
 
 ```bash
-python scripts/repertorio.py listar
-python scripts/repertorio.py resolver --id orbit
+python3 scripts/repertorio.py listar
+python3 scripts/repertorio.py resolver --id orbit
 ```
 
 Si el pedido es vago, §2 nombra; si ya
@@ -247,11 +247,11 @@ las que la antigua tabla dejaba fuera (`versus`, `demo`, `callout`,
 El mecanismo, no la memoria del agente — **brief → sugerir → producir**:
 
 ```bash
-python scripts/repertorio.py sugerir --intenciones gancho,dato,proceso,cierre --anterior ../pieza-anterior/plan.json
-python scripts/repertorio.py sugerir --pedido "cascada suave / reels orbitando mi cara"
-python scripts/repertorio.py resolver --id orbit
-python scripts/repertorio.py cobertura plan.json
-python scripts/auditar_plan.py plan.json --anterior ../pieza-anterior/plan.json
+python3 scripts/repertorio.py sugerir --intenciones gancho,dato,proceso,cierre --anterior ../pieza-anterior/plan.json
+python3 scripts/repertorio.py sugerir --pedido "cascada suave / reels orbitando mi cara"
+python3 scripts/repertorio.py resolver --id orbit
+python3 scripts/repertorio.py cobertura plan.json
+python3 scripts/auditar_plan.py plan.json --anterior ../pieza-anterior/plan.json
 ```
 
 `sugerir --intenciones` elige una **escena de plan** por intención (rotación

@@ -7,10 +7,10 @@ Remotion). Este documento y `scripts/data/motores_externos.json` son el
 y borrarlo — el mismo patrón que los overlays talking-head.
 
 ```bash
-python scripts/repertorio.py sugerir --pedido "explicar el gradiente con manim"
-python scripts/repertorio.py resolver --id manim
-python scripts/motores_externos.py receta --id manim
-python scripts/motores_externos.py validar
+python3 scripts/repertorio.py sugerir --pedido "explicar el gradiente con manim"
+python3 scripts/repertorio.py resolver --id manim
+python3 scripts/motores_externos.py receta --id manim
+python3 scripts/motores_externos.py validar
 ```
 
 ## 0. Qué se adoptó (y qué no)
