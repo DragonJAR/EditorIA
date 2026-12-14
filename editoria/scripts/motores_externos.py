@@ -31,15 +31,18 @@ def cargar(ruta=DATOS):
 
 
 def _por_id(datos):
-    return {m["id"]: m for m in datos.get("motores", [])}
+    return {m["id"]: m for m in datos.get("motores", []) if m.get("id")}
 
 
 def _aliases(datos):
     out = {}
     for m in datos.get("motores", []):
-        out[m["id"]] = m["id"]
+        mid = m.get("id")
+        if not mid:
+            continue
+        out[str(mid).strip().lower().replace("_", "-")] = mid
         for a in m.get("aliases", []):
-            out[str(a).strip().lower().replace("_", "-")] = m["id"]
+            out[str(a).strip().lower().replace("_", "-")] = mid
     return out
 
 
@@ -55,7 +58,11 @@ def validar(datos=None):
     datos = datos or cargar()
     malos = []
     motores = datos.get("motores", [])
-    if len(motores) != int(datos.get("conteo", 0)):
+    try:
+        conteo_esperado = int(datos.get("conteo") or 0)
+    except (TypeError, ValueError):
+        conteo_esperado = -1
+    if len(motores) != conteo_esperado:
         malos.append(
             f"conteo={datos.get('conteo')} pero hay {len(motores)} motores"
         )

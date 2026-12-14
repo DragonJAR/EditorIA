@@ -274,7 +274,7 @@ def main():
                     # se acaban de borrar): se pueden quitar. Solo si estan
                     # vacios de verdad: un directorio con contenido no se
                     # toca, porque ahi puede haber algo que el usuario puso.
-                    for rel in solo_dirs_copia:
+                    for rel in sorted(solo_dirs_copia, key=lambda p: p.count("/"), reverse=True):
                         ruta = os.path.join(copia, rel)
                         if os.path.isdir(ruta):
                             try:

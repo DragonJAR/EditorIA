@@ -203,11 +203,14 @@ def main():
         if t is None:
             problemas.append(f"sfx[{i}]: {fallo}")
             continue
-        ruta = os.path.join(args.pack, f"{sonido}.wav") if args.pack else None
-        if ruta and not os.path.exists(ruta):
+        if not args.pack:
+            problemas.append(f"sfx[{i}]: falta --pack para resolver el efecto {sonido!r}")
+            continue
+        ruta = os.path.join(args.pack, f"{sonido}.wav")
+        if not os.path.exists(ruta):
             problemas.append(f"sfx[{i}]: falta el efecto {ruta} (genera el pack con sfx.py)")
             continue
-        colocados.append((t, ruta or sonido, cue.get("volumen", 1.0), sonido))
+        colocados.append((t, ruta, cue.get("volumen", 1.0), sonido))
 
     if problemas:
         for p in problemas:
@@ -235,16 +238,25 @@ def main():
     idx_voz = idx_mus = None
     sfx_idx = []
     if args.voz:
+        if not os.path.isfile(args.voz):
+            print(f"ERROR: no existe --voz: {args.voz}", file=sys.stderr)
+            return 2
         idx_voz = len(entradas) // 2
         entradas += ["-i", args.voz]
     if args.musica:
+        if not os.path.isfile(args.musica):
+            print(f"ERROR: no existe --musica: {args.musica}", file=sys.stderr)
+            return 2
         idx_mus = len(entradas) // 2
         entradas += ["-i", args.musica]
     for _t, ruta, _v, _s in colocados:
         sfx_idx.append(len(entradas) // 2)
         entradas += ["-i", ruta]
 
-    dur_s = dur if dur else 0
+    if not dur or dur <= 0:
+        print(f"ERROR: no se pudo determinar la duracion del video {args.video}", file=sys.stderr)
+        return 2
+    dur_s = dur
     fc, mezcla = [], []
     hay_mus = idx_mus is not None
     hay_voz = idx_voz is not None
@@ -275,7 +287,7 @@ def main():
     elif hay_voz:
         mezcla.append("v2")
     for j, (t, _ruta, vol, _s) in enumerate(colocados):
-        ms = int(round(t * 1000))
+        ms = max(0, int(round(t * 1000)))
         fc.append(f"[{sfx_idx[j]}:a]volume={vol},adelay={ms}|{ms}[s{j}]")
         mezcla.append(f"s{j}")
     fc.append("".join(f"[{m}]" for m in mezcla) +

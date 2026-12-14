@@ -57,16 +57,16 @@ def main():
     output = args.output or default_output(args.input, "_v")
     cmd = ffmpeg_base() + ["-i", args.input]
     if args.modo == "crop":
-        # scale para cubrir + crop; crop-y desplaza la ventana vertical
+        # scale para cubrir + crop centrado en X; crop-y desplaza la ventana vertical
         vf = (f"scale={tw}:{th}:force_original_aspect_ratio=increase,"
-              f"crop={tw}:{th}:0:'(in_h-{th})*{args.crop_y}',format=yuv420p")
+              f"crop={tw}:{th}:'(in_w-{tw})/2':'(in_h-{th})*{args.crop_y}',format=yuv420p")
         cmd += ["-vf", vf, "-map", "0:v"]
         info(f"recorte central a {args.formato} (crop-y={args.crop_y})")
     else:
         # fondo: cubrir + blur + oscurecer; frente: encajar sin recortar
         fc = (f"[0:v]scale={tw}:{th}:force_original_aspect_ratio=increase,"
               f"crop={tw}:{th},gblur=sigma=40,eq=brightness=-0.25[bg];"
-              f"[0:v]scale={tw}:-2[fg];"
+              f"[0:v]scale={tw}:{th}:force_original_aspect_ratio=decrease[fg];"
               f"[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]")
         cmd += ["-filter_complex", fc, "-map", "[v]"]
         info(f"pillarbox vivo (blur) a {args.formato}")
@@ -77,7 +77,7 @@ def main():
     cmd += video_args(meta, crf=args.crf) + [output]
     run(cmd)
     v = verify_output(output)
-    vv = v.get("video", {})
+    vv = (v or {}).get("video") or {}
     info(f"OK {output} ({vv.get('width', '?')}x{vv.get('height', '?')})")
     emit(output, formato=args.formato, modo=args.modo)
 

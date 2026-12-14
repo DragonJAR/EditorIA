@@ -70,6 +70,10 @@ def validar(plan, dur_fuente):
     malos = set()  # indices con from/to invalidos: se excluyen del chequeo de solapes
     for i, s in enumerate(segs):
         tag = f"segmentos[{i}]"
+        if not isinstance(s, dict):
+            errores.append(f"{tag}: debe ser un objeto JSON")
+            malos.add(i)
+            continue
         for c in ("id", "from", "to"):
             if c not in s:
                 errores.append(f"{tag}: falta {c!r}")
@@ -96,7 +100,7 @@ def validar(plan, dur_fuente):
             errores.append(f"solape entre {a.get('id')!r} y {b.get('id')!r}")
     if total > 180:
         avisos.append(f"duracion total {total:.1f}s > 180s: ya no es formato short")
-    if segs and segs[0].get("hook_overlay"):
+    if segs and 0 not in malos and segs[0].get("hook_overlay"):
         d_hook = float(segs[0]["to"]) - float(segs[0]["from"])
         if not (1.0 <= d_hook <= 3.0):
             avisos.append(f"el hook dura {d_hook:.1f}s; la receta pide 1-3s")
@@ -108,7 +112,7 @@ def validar(plan, dur_fuente):
 
 def subproceso(cmd, dry):
     if dry:
-        print("$ " + " ".join(cmd))
+        print("$ " + " ".join(cmd), file=sys.stderr)
         return
     run(cmd)
 
@@ -131,7 +135,8 @@ def main():
 
     if not os.path.isfile(args.plan):
         die(f"no existe el plan: {args.plan}")
-    plan = json.load(open(args.plan, encoding="utf-8"))
+    from _comun import leer_json, asegurar_padre
+    plan = leer_json(args.plan, "el plan")
     # Las rutas relativas del plan se resuelven contra el directorio del plan,
     # no contra el CWD: el plan debe funcionar igual se ejecute desde donde sea.
     base_dir = os.path.dirname(os.path.abspath(args.plan))
@@ -190,6 +195,8 @@ def main():
         actual = base
 
         # 2. Formato: recorte central si la fuente no coincide
+        if not meta.get("video"):
+            die("la fuente no tiene stream de video", kind="input")
         vw, vh = meta["video"]["width"], meta["video"]["height"]
         if (vw, vh) != (tw, th):
             vert = os.path.join(tmpdir, "vert.mp4")
@@ -233,18 +240,21 @@ def main():
                 die(f"SRT de captions no encontrado: {srt}")
             srt, n_ok, n_total = retimear_srt(srt, plan["segmentos"], tmpdir)
             info(f"captions re-mapeados al timeline del short ({n_ok}/{n_total})")
-            cap_out = os.path.join(tmpdir, "caps.mp4")
-            cmd = [sys.executable, os.path.join(KIT, "caption.py"), actual,
-                   "--srt", srt, "--mode", "burn", "-o", cap_out]
-            if pack:
-                cmd += ["--brand", pack]
-            elif paleta:
-                cmd += ["--paleta", paleta]
-            if caps.get("phrase_aware", True):
-                cmd.append("--phrase-aware")
-            subproceso(cmd, dry)
-            actual = cap_out
-            info("captions quemados" + (" (marca del pack)" if pack else ""))
+            if n_ok == 0:
+                info("AVISO: ningun cue cae dentro de los segmentos seleccionados; se omiten captions")
+            else:
+                cap_out = os.path.join(tmpdir, "caps.mp4")
+                cmd = [sys.executable, os.path.join(KIT, "caption.py"), actual,
+                       "--srt", srt, "--mode", "burn", "-o", cap_out]
+                if pack:
+                    cmd += ["--brand", pack]
+                elif paleta:
+                    cmd += ["--paleta", paleta]
+                if caps.get("phrase_aware", True):
+                    cmd.append("--phrase-aware")
+                subproceso(cmd, dry)
+                actual = cap_out
+                info("captions quemados" + (" (marca del pack)" if pack else ""))
 
         # 5. Musica bajo la voz (~15 dB por regla de la skill)
         mus = plan.get("musica") or {}
@@ -275,11 +285,12 @@ def main():
         # 7. Salida final + portada
         salida = plan.get("salida") or os.path.splitext(fuente)[0] + "_short.mp4"
         if not dry:
-            os.replace(actual, salida)
+            asegurar_padre(salida)
+            shutil.move(actual, salida)
         else:
-            print(f"$ mv {actual} {salida}")
+            print(f"$ mv {actual} {salida}", file=sys.stderr)
         v = verify_output(salida) if not dry else {}
-        info(f"OK {salida}" + (f" ({v.get('duration', 0):.1f}s)" if v else ""))
+        info(f"OK {salida}" + (f" ({(v.get('duration') or 0.0):.1f}s)" if v else ""))
 
         portada = plan.get("portada") or {}
         if portada.get("at") is not None and "portada" not in saltar:

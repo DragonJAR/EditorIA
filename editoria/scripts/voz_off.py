@@ -73,12 +73,27 @@ def tts(texto, out, voz_id, model):
         json={"text": texto, "model_id": model, **settings},
         timeout=120)
     r.raise_for_status()
-    open(out, "wb").write(r.content)
+    tmp = f"{out}.tmp.{os.getpid()}"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(r.content)
+        os.replace(tmp, out)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 def duracion(path):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                        "-of", "csv=p=0", path], capture_output=True, text=True)
-    return float(r.stdout.strip() or 0)
+                        "-of", "csv=p=0", path], capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        return 0.0
+    try:
+        return float((r.stdout or "").strip())
+    except ValueError:
+        return 0.0
 
 def verificar_reloj(segs, duracion_video=None, tolerancia_fin=0.20):
     """La narración manda el reloj: mide cada segmento real. Si una voz pisa

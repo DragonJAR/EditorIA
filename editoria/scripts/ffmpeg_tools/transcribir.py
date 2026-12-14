@@ -50,6 +50,8 @@ def main():
     base = args.output or os.path.splitext(args.input)[0]
     srt_path = base + ".srt"
     seg_path = base + "_segmentos.json"
+    from _comun import asegurar_padre
+    asegurar_padre(srt_path)
 
     cues = transcribir_medio(args.input, srt_path, args.language, args.model,
                              args.audio_stream)

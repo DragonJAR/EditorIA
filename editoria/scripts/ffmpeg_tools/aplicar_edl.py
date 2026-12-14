@@ -149,10 +149,9 @@ def main():
                                      "-i", args.input, "-c", "copy", "-y", p],
                     quiet=True)
                 partes.append(p)
+            from _comun import write_concat_list
             lista = os.path.join(tmpdir, "lista.txt")
-            with open(lista, "w", encoding="utf-8") as fh:
-                for p in partes:
-                    fh.write(f"file '{p}'\n")
+            write_concat_list(partes, lista)
             run(ffmpeg_base() + ["-f", "concat", "-safe", "0", "-i", lista,
                                  "-c", "copy", "-y", output], quiet=True)
         finally:
@@ -165,10 +164,12 @@ def main():
         run(cmd)
 
     v = verify_output(output)
-    info(f"OK {output} ({v.get('duration', 0):.2f}s, "
-         f"{v.get('video', {}).get('width', '?')}x{v.get('video', {}).get('height', '?')})")
+    dur_out = (v or {}).get("duration") or 0.0
+    vv = (v or {}).get("video") or {}
+    info(f"OK {output} ({dur_out:.2f}s, "
+         f"{vv.get('width', '?')}x{vv.get('height', '?')})")
     emit(output, segmentos=len(segs), duracion_in_s=round(dur, 2),
-         duracion_out_s=round(v.get("duration", 0), 2),
+         duracion_out_s=round(dur_out, 2),
          suavizar_s=args.suavizar, modo="fast" if args.fast else "preciso")
 
 

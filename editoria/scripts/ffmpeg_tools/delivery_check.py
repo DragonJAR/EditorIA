@@ -86,7 +86,7 @@ def check_file(path, platform, lufs=None, tp=None, end_screen=None):
                 f"uno de {spec['aspects']}",
                 fix="scripts/ffmpeg_tools/verticalizar.py o crop con montaje.py",
                 reason="el aspecto equivocado se publica con bandas o recorte automatico")
-        elif v["height"] < spec["min_height"]:
+        elif (v.get("height") or 0) < spec["min_height"]:
             row("resolucion", "FAIL", f"{v['width']}x{v['height']}",
                 f"altura >= {spec['min_height']}",
                 fix="re-escala con el preset de _delivery.py",

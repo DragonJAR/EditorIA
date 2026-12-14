@@ -113,15 +113,15 @@ def sincronizar_escenas(escenas, grid, duracion, mover_cortes=True, ventana_max_
                 else:
                     mapa[t] = t
 
+    desvio = [abs(mapa.get(round(e["from"], 3), e["from"]) - e["from"]) for e in escenas[1:]]
     for e in escenas:
         for k in ("from", "to"):
             e[k] = mapa.get(round(e[k], 3), e[k])
-    desvio = [abs(mapa.get(round(e["from"], 3), e["from"]) - e["from"]) for e in escenas[1:]]
     entradas = [0]
 
     def ajustar(e):
         def f(t0):
-            t = min(max(_cerca(t0, medios), e["from"]), e["to"] - 0.05)
+            t = min(max(_cerca(t0, medios), e["from"]), max(e["from"], e["to"] - 0.05))
             desvio.append(abs(t - t0))
             entradas[0] += 1
             return round(t, 3)
@@ -140,8 +140,10 @@ def medir_sincronia(escenas, grid, duracion, fps=30):
     - cortes_compas_pct: % de cortes entre escenas en el "uno" de un compás;
     - azar_pct: lo que daría el azar (ventana de ±1 frame cada medio beat).
     Versión de la métrica: 1."""
+    if not grid.get("bpm") or grid["bpm"] <= 0:
+        raise ValueError(f"bpm invalido en rejilla: {grid.get('bpm')!r}")
     beat = 60.0 / grid["bpm"]
-    tol = 1.0 / fps
+    tol = 1.0 / max(1, fps)
     b0, c0 = grid["beat0"], grid.get("compas0", grid["beat0"])
 
     def en_rejilla(t, origen, paso):
@@ -152,7 +154,7 @@ def medir_sincronia(escenas, grid, duracion, fps=30):
     for e in escenas:
         mapear_at({k: v for k, v in e.items() if k not in ("from", "to")},
                   lambda t: ats.append(float(t)) or t)
-    cortes = sorted({float(e["from"]) for e in escenas} - {min(float(e["from"]) for e in escenas)})
+    cortes = sorted({float(e["from"]) for e in escenas})[1:]
     ent = sum(en_rejilla(t, b0, beat / 2) for t in ats)
     cmp_ = sum(en_rejilla(t, c0, 4 * beat) for t in cortes)
     return {"entradas": len(ats), "entradas_pct": round(100 * ent / max(1, len(ats)), 1),

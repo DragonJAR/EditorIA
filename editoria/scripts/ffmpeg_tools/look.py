@@ -74,14 +74,27 @@ def main():
     if args.compare:
         if not args.at:
             die("--compare requiere --at TIEMPO")
-        probe(args.compare)
+        meta_b = probe(args.compare)
+        tc_b = "" if args.no_timecode else f",{timecode_filter(font_prefix)}"
+        if (meta_b.get("video") or {}).get("hdr"):
+            tm_b = hdr_tonemap_filter()
+            tc_b = "," + tm_b.rstrip(",") + tc_b
         for t in args.at:
-            sec = parse_time(t)
-            out = args.output or os.path.join(outdir, f"{stem}_vs_{Path(args.compare).stem}_{sec:.3f}s.png")
+            try:
+                sec = parse_time(t)
+            except ValueError as ex:
+                die(f"--at invalido ({t!r}): {ex}", kind="input")
+            if args.output and len(args.at) == 1:
+                out = args.output
+            elif args.output:
+                out = os.path.join(outdir, f"{Path(args.output).stem}_{sec:.3f}s.png")
+            else:
+                out = os.path.join(outdir, f"{stem}_vs_{Path(args.compare).stem}_{sec:.3f}s.png")
             half = args.width // 2
             stamp = "" if args.no_timecode else f",drawtext=text='{escape_drawtext(fmt_hms(sec))}':{font_prefix}{FONT}"
-            tcs = tc.replace("," + timecode_filter(font_prefix), "") + stamp
-            fc = (f"[0:v]scale={half}:-2{tcs}[a];[1:v]scale={half}:-2{tcs}[b];"
+            tcs_a = tc.replace("," + timecode_filter(font_prefix), "") + stamp
+            tcs_b = tc_b.replace("," + timecode_filter(font_prefix), "") + stamp
+            fc = (f"[0:v]scale={half}:-2{tcs_a}[a];[1:v]scale={half}:-2{tcs_b}[b];"
                   f"[a][b]scale2ref=w=iw:h=ih[a2][b2];[a2][b2]hstack=inputs=2[out]")
             cmd = ffmpeg_base(texto=True) + ["-ss", f"{sec:.3f}", "-i", args.input,
                                             "-ss", f"{sec:.3f}", "-i", args.compare,
@@ -90,7 +103,10 @@ def main():
             outputs.append(out)
     elif args.at:
         for t in args.at:
-            sec = parse_time(t)
+            try:
+                sec = parse_time(t)
+            except ValueError as ex:
+                die(f"--at invalido ({t!r}): {ex}", kind="input")
             if dur and sec > dur:
                 die(f"--at {t} excede la duracion ({dur:.2f}s)")
             out = os.path.join(outdir, f"{args.output and Path(args.output).stem or stem}_{sec:.3f}s.png")
@@ -101,10 +117,8 @@ def main():
             run(cmd)
             outputs.append(out)
     else:
-        try:
-            cols, rows = (int(x) for x in args.tiles.lower().split("x"))
-        except ValueError:
-            die("--tiles debe verse como 4x3")
+        from _comun import parse_size
+        cols, rows = parse_size(args.tiles, "--tiles")
         n = cols * rows
         if not dur:
             die("no puedo armar un contact sheet sin duracion conocida")

@@ -77,7 +77,7 @@ def silencios(niv, ventana=VENTANA, caida=CAIDA_DB, minimo=MINIMO_S, borde=BORDE
             j += 1
         ini, fin = i * ventana, j * ventana
         if fin - ini >= minimo and ini >= borde and fin <= total - borde:
-            sig = niv[j:j + int(0.3 / ventana)]
+            sig = niv[j:j + max(1, int(0.3 / ventana))]
             salida.append({"inicio": round(ini, 2), "fin": round(fin, 2),
                            "duracion": round(fin - ini, 2),
                            "vuelve_db": round(max(sig) - ref, 1) if sig else None})

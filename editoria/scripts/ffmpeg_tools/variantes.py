@@ -117,10 +117,9 @@ def main():
 
         if compatibles(hook_meta, body_meta) and abs(ganancia) < 0.5:
             # Join sin perdida: concat demuxer + stream copy.
+            from _comun import write_concat_list
             lista = salida + ".lst"
-            with open(lista, "w", encoding="utf-8") as fh:
-                fh.write(f"file '{os.path.abspath(hook)}'\n"
-                         f"file '{os.path.abspath(body)}'\n")
+            write_concat_list([hook, body], lista)
             cmd = ffmpeg_base() + ["-f", "concat", "-safe", "0", "-i", lista,
                                    "-c", "copy", "-movflags", "+faststart", salida]
             try:
@@ -134,7 +133,7 @@ def main():
             bv = body_meta["video"]
             af = f"volume={ganancia:.2f}dB" if abs(ganancia) >= 0.1 else "anull"
             vf = (f"scale={bv['width']}:{bv['height']},"
-                  f"fps={bv['fps']:.3f},format=yuv420p")
+                  f"fps={(bv.get('fps') or 30.0):.3f},format=yuv420p")
             fc = (f"[0:v]{vf}[hv];[1:v]format=yuv420p[bv];"
                   f"[0:a]{af}[ha];[1:a]anull[ba];"
                   f"[hv][ha][bv][ba]concat=n=2:v=1:a=1[v][a]")
@@ -149,8 +148,11 @@ def main():
         resultados.append(salida)
 
     info(f"OK {len(resultados)} variante(s)")
-    for r in resultados:
-        print(r)
+    if args.json:
+        emit(resultados[0] if len(resultados) == 1 else None, salidas=resultados)
+    else:
+        for r in resultados:
+            print(r)
 
 
 if __name__ == "__main__":

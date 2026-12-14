@@ -82,8 +82,8 @@ def parse_srt_time(s):
     m = TIME_RE.match(s.strip())
     if not m:
         die(f"timecode SRT invalido: '{s.strip()}'")
-    h, mi, se, fr = (int(m.group(i)) for i in range(1, 5))
-    return h * 3600 + mi * 60 + se + fr / 1000.0
+    h, mi, se = (int(m.group(i)) for i in range(1, 4))
+    return h * 3600 + mi * 60 + se + float("0." + m.group(4))
 
 
 def load_segments(path):
@@ -116,6 +116,8 @@ def load_segments(path):
     except json.JSONDecodeError as exc:
         die(f"{path} no es JSON válido (línea {exc.lineno}, columna {exc.colno}): {exc.msg}")
     items = data["segments"] if isinstance(data, dict) and "segments" in data else data
+    if not isinstance(items, list):
+        die(f"{path}: se esperaba una lista de segmentos o {{'segments': [...]}}")
     segs = []
     for i, it in enumerate(items):
         try:
@@ -359,15 +361,17 @@ def main():
     drops, reviews, trims = [], [], []
 
     # 1. segmentos que son solo muletillas (su propia isla de "um"/"eh")
-    filler_idx = {i for i, t in enumerate(seg_toks) if t and all(x in fill for x in t)}
+    filler_idx = (
+        set() if args.keep_fillers
+        else {i for i, t in enumerate(seg_toks) if t and all(x in fill for x in t)}
+    )
     for i in sorted(filler_idx):
-        if not args.keep_fillers:
-            drops.append({
-                "start": segs[i]["start"], "end": segs[i]["end"],
-                "kind": "filler",
-                "reason": "segmento de solo muletillas",
-                "text": segs[i]["text"][:80],
-            })
+        drops.append({
+            "start": segs[i]["start"], "end": segs[i]["end"],
+            "kind": "filler",
+            "reason": "segmento de solo muletillas",
+            "text": segs[i]["text"][:80],
+        })
     rest = [s for i, s in enumerate(segs) if i not in filler_idx]
     islands = group_islands(rest, args.pausa)
     n_filler = len(drops)
@@ -414,7 +418,7 @@ def main():
                   for d in drops])
     for d in drops:
         d["start"], d["end"] = round(d["start"], 3), round(d["end"], 3)
-    base = [(s["start"], s["end"]) for s in segs]
+    base = merge([(s["start"], s["end"]) for s in segs])
     keeps = subtract(base, cuts)
 
     plan = {

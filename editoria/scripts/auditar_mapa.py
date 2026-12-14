@@ -417,7 +417,7 @@ def _chequear_conteos(problemas):
     # herramienta y vuelve a fallar" no tendria salida.
     n_suites = len(_suites_publicadas())
     n_archivos = _n_publicados("scripts/_tests", lambda p: p.endswith(".py")
-                                and p != "__init__.py")
+                                and os.path.basename(p) != "__init__.py")
     for declarado, real, que in ((int(m.group(1)), n_refs, "referencias"),
                                  (int(m.group(2)), n_scripts, "scripts"),
                                  (int(m.group(3)), n_fft, "herramientas de ffmpeg"),

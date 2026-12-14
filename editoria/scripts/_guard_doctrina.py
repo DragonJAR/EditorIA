@@ -55,7 +55,7 @@ NOMBRES = re.compile(
 #: Los sustantivos que nombran una capacidad sin repetir su nombre propio:
 #: "los motores ..." es la forma que adopta la falta cuando no dice Remotion.
 SUSTANTIVOS = re.compile(
-    r"^(motores?|capacidades|herramientas?|integraci[oó]n(?:es)?)$", re.I)
+    r"^(motores?|capacidad(?:es)?|herramientas?|integraci[oó]n(?:es)?)$", re.I)
 
 #: La negacion que gobierna la palabra vetada.
 NEGACION = re.compile(r"^(no|ni|nunca|sin)$", re.I)

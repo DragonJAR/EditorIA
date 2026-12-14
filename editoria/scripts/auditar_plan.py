@@ -282,8 +282,12 @@ def auditar_estructura(plan, tol=0.05, min_final=2.0):
     por_indice = {idx: e for idx, e in con_voz}
     for a in reloj["alertas"]:
         idx = a["escena_index"]
+        if idx not in por_indice:
+            continue
         n, dur = a["silabas"], a["tiempo_estimado"]
         fr_v = _t_num(por_indice[idx].get("from"))
+        if fr_v is None:
+            continue
         if a["contra_final"]:
             add("ERROR", fr_v, f"escena {idx}: la voz ({n} sílabas ≈ {dur:.1f}s) "
                 f"se sale del final del video en {a['exceso_segundos']:.1f}s — "
@@ -294,16 +298,21 @@ def auditar_estructura(plan, tol=0.05, min_final=2.0):
                 f"alargar la escena o recortar el texto")
     for a in reloj["avisos"]:
         idx = a["escena_index"]
+        if idx not in por_indice:
+            continue
         n, dur = a["silabas"], a["tiempo_estimado"]
         fr_v = _t_num(por_indice[idx].get("from"))
+        if fr_v is None:
+            continue
         if a["contra_final"]:
             # La voz que se sale del FINAL DEL VIDEO no tiene otra imagen que
             # la tape: se corta contra el borde. Con la estimacion no se
             # puede PROBAR el corte, asi que sale como aviso; el que falla
             # es el TTS real.
             dur_video = _t_num(plan.get("duracion"))
+            dur_txt = f"{dur_video:.1f}s" if dur_video is not None else f"{plan.get('duracion')}s"
             add("AVISO", fr_v, f"escena {idx}: la voz puede salirse del final del video "
-                f"(estimada hasta {fr_v + AIRE_VOZ + dur:.1f}s, el video dura {dur_video:.1f}s) — "
+                f"(estimada hasta {fr_v + AIRE_VOZ + dur:.1f}s, el video dura {dur_txt}) — "
                 f"verificar con voz_off.py / voz_local.py (miden el audio real)")
         else:
             add("AVISO", fr_v, f"escena {idx}: la voz ({n} sílabas ≈ "
@@ -631,7 +640,7 @@ def auditar_tells(plan, anteriores=None):
     # 39 tipos y el indice por intencion (references/intencion-escena.md)
     # da la escena por ARGUMENTO: este aviso mide el sintoma, la eleccion
     # sigue siendo del argumento, no de una cuota.
-    tipos = [e.get("tipo") for _, e in escenas]
+    tipos = [str(e.get("tipo") or "?") for _, e in escenas]
     n_tipos = len(tipos)
     if n_tipos >= 6:
         distintos = sorted(set(tipos))

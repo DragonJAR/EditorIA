@@ -105,6 +105,8 @@ class Ctx:
         a=np.array(small.split()[3])
         edge=np.array(Image.fromarray(a).filter(ImageFilter.FIND_EDGES))
         ys,xs=np.nonzero(edge>40)
+        if len(xs)==0:
+            return np.empty((0,2),dtype=float)
         pts=np.stack([xs,ys],axis=1).astype(float)
         # a coords del lienzo LADO
         pts=pts/700*LADO
@@ -296,15 +298,15 @@ def main():
     configurar(a)
     ctx=Ctx()
     print(f"trace: {len(ctx.trace_local)} puntos",flush=True)
-    tmpd=a.out+".frames"; os.makedirs(tmpd,exist_ok=True)
-    for fi in range(N):
-        t=fi/FPS
-        render_frame(ctx,t).save(f"{tmpd}/f_{fi:04d}.png")
-        if fi%48==0: print(f"  {fi}/{N}  t={t:.1f}s",flush=True)
-    import sys as _sys
+    import sys as _sys, tempfile as _tf
     _sys.path.insert(0, os.path.join(BASE, "ffmpeg_tools"))
     from _comun import codificar_frames   # H.264 BT.709 exacto (color de marca fiel)
-    codificar_frames(f"{tmpd}/f_%04d.png", FPS, a.out, crf=18)
+    with _tf.TemporaryDirectory(prefix="film_marca_v2_") as tmpd:
+        for fi in range(N):
+            t=fi/FPS
+            render_frame(ctx,t).save(f"{tmpd}/f_{fi:04d}.png")
+            if fi%48==0: print(f"  {fi}/{N}  t={t:.1f}s",flush=True)
+        codificar_frames(f"{tmpd}/f_%04d.png", FPS, a.out, crf=18)
     print("OK",a.out)
 
 if __name__=="__main__": main()

@@ -182,12 +182,20 @@ def medir(umbral=MINIMO, alfa_min=ALFA_MIN, escenas=None, formatos=FORMATOS, mue
                 # La visibilidad se calcula en la CAJA de cada texto: la
                 # mascara es local, no del lienzo entero.
                 cubierto = np.zeros(superficie.size[::-1], dtype=bool)
+                sh_h, sh_w = cubierto.shape
                 for r in reversed(registros):
                     x0, y0, x1, y1 = r["caja"]
                     m = np.asarray(r["msc"], dtype=np.float64) > 127
-                    libre = ~cubierto[y0:y1, x0:x1]
-                    r["visible"] = m & libre
-                    cubierto[y0:y1, x0:x1] |= r["visible"]
+                    vis = np.zeros_like(m, dtype=bool)
+                    cx0, cy0 = max(0, x0 + desvio), max(0, y0)
+                    cx1, cy1 = min(sh_w, x1 + desvio), min(sh_h, y1)
+                    if cx1 > cx0 and cy1 > cy0:
+                        mx0, my0 = cx0 - (x0 + desvio), cy0 - y0
+                        mx1, my1 = mx0 + (cx1 - cx0), my0 + (cy1 - cy0)
+                        libre = ~cubierto[cy0:cy1, cx0:cx1]
+                        vis[my0:my1, mx0:mx1] = m[my0:my1, mx0:mx1] & libre
+                        cubierto[cy0:cy1, cx0:cx1] |= vis[my0:my1, mx0:mx1]
+                    r["visible"] = vis
 
                 for r in registros:
                     fill = r["fill"]
@@ -240,7 +248,8 @@ def main():
     h = medir(a.umbral)
     if a.json:
         asegurar_padre(a.json)
-        json.dump(h, open(a.json, "w"), indent=1, ensure_ascii=False)
+        with open(a.json, "w", encoding="utf-8") as fh:
+            json.dump(h, fh, indent=1, ensure_ascii=False)
     if not h:
         print(f"OK: ningun texto del catalogo baja de {a.umbral}:1 de contraste")
     else:

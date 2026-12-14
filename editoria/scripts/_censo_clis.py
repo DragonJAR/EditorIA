@@ -54,8 +54,8 @@ def _normaliza(ruta, scripts):
     ser una COPIA en un directorio temporal: los tests montan la skill
     en un temporal y ejecutan la copia)."""
     r = ruta.replace("\\", "/")
-    for s in scripts:
-        if r.endswith(s):
+    for s in sorted(scripts, key=len, reverse=True):
+        if r == s or r.endswith("/" + s):
             return s
     return None
 
@@ -78,7 +78,7 @@ def _fichero_del_test(test):
     fichero = getattr(mod, "__file__", None)
     if not fichero:
         return None
-    rel = os.path.relpath(os.path.abspath(fichero), BASE).replace("\\", "/")
+    rel = os.path.relpath(os.path.realpath(fichero), os.path.realpath(BASE)).replace("\\", "/")
     return None if rel.startswith("..") else rel
 
 
@@ -104,7 +104,7 @@ def medir_suite(test_dir=None, verbosity=0):
                 if not a.endswith(".py"):
                     continue
                 rel = _normaliza(a, scripts)
-                if rel:
+                if rel and _actual[0] is not None:
                     registro.setdefault(_actual[0], set()).add(rel)
         except Exception:
             pass

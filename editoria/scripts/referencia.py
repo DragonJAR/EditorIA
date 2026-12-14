@@ -50,8 +50,12 @@ def descargar_url(url, out_dir, alto=1080):
                  "Si el sitio pide sesión o cambió: pip install -U yt-dlp, o exporta el video "
                  "desde el sitio y usa --video. Una referencia se estudia; usar su material "
                  "requiere permiso de su autor.")
-    # Localizar archivo resultante
-    candidatos = [os.path.join(out_dir, f) for f in os.listdir(out_dir) if f.startswith("fuente_descargada.")]
+    # Localizar archivo resultante (ignorar temporales .part/.ytdl y metadatos .json)
+    _ignorar = (".part", ".ytdl", ".json", ".webp", ".jpg", ".png", ".vtt", ".srt")
+    candidatos = sorted(
+        os.path.join(out_dir, f) for f in os.listdir(out_dir)
+        if f.startswith("fuente_descargada.") and not f.lower().endswith(_ignorar)
+    )
     if not candidatos:
         sys.exit("ERROR: yt-dlp terminó sin error pero no se encontró el archivo de salida.")
     return candidatos[0]
@@ -76,7 +80,10 @@ def extraer_metadatos(video_path):
     fmt = data.get("format") or {}
 
     dur_str = v_stream.get("duration") or fmt.get("duration") or "0"
-    dur = float(dur_str)
+    try:
+        dur = float(dur_str)
+    except (TypeError, ValueError):
+        dur = 0.0
 
     w = int(v_stream.get("width") or 0)
     h = int(v_stream.get("height") or 0)

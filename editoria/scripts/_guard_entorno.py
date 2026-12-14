@@ -71,7 +71,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: Lo que NO se copia a la copia aislada: el bytecode fantasma puede ganar al
 #: codigo nuevo (ver `scripts/sincronizar_instalada.py`), y la basura del
 #: sistema no es de la skill.
-IGNORADOS = shutil.ignore_patterns("__pycache__", ".ruff_cache", ".pytest_cache",
+IGNORADOS = shutil.ignore_patterns(".git", "__pycache__", ".ruff_cache", ".pytest_cache",
                                    "*.pyc", ".DS_Store")
 
 #: Una linea de fallo de unittest: "FAIL: test_x (mod.Clase)".

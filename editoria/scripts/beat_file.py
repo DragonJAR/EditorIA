@@ -49,10 +49,11 @@ def main():
                          "(los candidatos a impacto que se miden con beat_grid.py)")
     ap.add_argument("-o", "--salida", required=True, help="JSON de salida")
     a = ap.parse_args()
-    if a.bpm <= 0:
-        ap.error(f"--bpm debe ser mayor que 0 (recibido: {a.bpm})")
-    if a.duracion <= 0:
-        ap.error(f"--duracion debe ser mayor que 0 (recibido: {a.duracion})")
+    import math
+    if not math.isfinite(a.bpm) or a.bpm <= 0:
+        ap.error(f"--bpm debe ser un numero finito mayor que 0 (recibido: {a.bpm})")
+    if not math.isfinite(a.duracion) or a.duracion <= 0:
+        ap.error(f"--duracion debe ser un numero finito mayor que 0 (recibido: {a.duracion})")
     asegurar_padre(a.salida)
 
     paso = 60.0 / a.bpm

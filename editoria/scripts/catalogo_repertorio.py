@@ -54,12 +54,6 @@ def run(cmd, check=True):
 def assets_muestra(dst: Path):
     """Reutiliza (o crea) capturas/foto/wav como galeria.assets — DRY con galeria."""
     dst.mkdir(parents=True, exist_ok=True)
-    # preferir las ya generadas junto al plan de validación
-    for name in ("captura_muestra.png", "captura_muestra_2.png", "foto_muestra.png",
-                 "narracion_ia.wav"):
-        src = Path("/tmp/validacion-espacial") / name
-        if src.exists() and not (dst / name).exists():
-            shutil.copy(src, dst / name)
     if not (dst / "foto_muestra.png").exists():
         from galeria import assets as _assets
         from _comun import NEUTRO
@@ -152,13 +146,13 @@ def rotulo_inferior(src: Path, dest: Path, n: int, total: int, oid: str, motor: 
     label = f"{n:03d}/{total}  {oid}"
     # escape for drawtext
     def esc(s):
-        return s.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+        return s.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\u2019")
     # dos líneas: id + motor; caja semitransparente pequeña
     vf = (
-        f"drawtext=text='{esc(label)}':fontsize=28:fontcolor=white:"
+        f"drawtext=text='{esc(label)}':expansion=none:fontsize=28:fontcolor=white:"
         f"x=(w-text_w)/2:y={ROTULO_Y}:"
         f"box=1:boxcolor=black@0.45:boxborderw=10,"
-        f"drawtext=text='{esc(motor)}':fontsize=20:fontcolor=0xC82814:"
+        f"drawtext=text='{esc(motor)}':expansion=none:fontsize=20:fontcolor=0xC82814:"
         f"x=(w-text_w)/2:y={ROTULO_Y + 36}:"
         f"box=1:boxcolor=black@0.35:boxborderw=6"
     )
@@ -251,14 +245,15 @@ def render_grade(dest: Path, dur: float, assets: Path, brand: str | None, jobs: 
     cut(raw, 0, dest, dur)
 
 
-def hoja(manifest, out: Path):
+def hoja(manifest, out: Path, dur: float = DUR_DEFAULT):
     if Image is None:
         return None
     cols = 10
     thumbs = []
+    ss = f"{min(1.2, max(0.0, dur * 0.45)):.2f}"
     for m in manifest:
         raw = subprocess.run(
-            ["ffmpeg", "-v", "error", "-ss", "1.2", "-i", m["clip"],
+            ["ffmpeg", "-v", "error", "-ss", ss, "-i", m["clip"],
              "-frames:v", "1", "-vf", "scale=140:248",
              "-f", "image2pipe", "-vcodec", "png", "-"],
             capture_output=True).stdout
@@ -305,8 +300,11 @@ def main():
     opts = catalogo_opciones()
     items = sorted(opts.items(), key=lambda kv: kv[0])
     if a.solo:
-        want = set(a.solo.split(","))
+        want = {s.strip() for s in a.solo.split(",") if s.strip()}
         items = [(i, o) for i, o in items if i in want]
+    if not items:
+        print("sin opciones coincidentes para --solo", file=sys.stderr)
+        return 1
     total = len(catalogo_opciones()) if not a.solo else len(items)
     # cache de escenas ya renderizadas (muchas opciones comparten análogo)
     cache_escena: dict[str, Path] = {}
@@ -350,6 +348,8 @@ def main():
             shutil.copy(cache_escena["frase"], body)
             rotulo_inferior(body, dest, idx, total, oid, f"error→frase", a.dur)
             how = f"fallback:{ex.__class__.__name__}"
+        finally:
+            body.unlink(missing_ok=True)
         manifest.append({
             "n": idx, "id": oid, "motor": op.get("motor"), "via": via,
             "how": how, "demo": demo, "clip": str(dest),
@@ -358,13 +358,18 @@ def main():
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
                                        encoding="utf-8")
     lst = out / "concat.txt"
-    lst.write_text("\n".join(f"file '{Path(m['clip']).resolve()}'" for m in manifest) + "\n",
-                   encoding="utf-8")
+    lst.write_text(
+        "\n".join(
+            f"file '{str(Path(m['clip']).resolve()).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'"
+            for m in manifest
+        ) + "\n",
+        encoding="utf-8",
+    )
     final = out / "catalogo-128.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
          "-i", str(lst), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(FPS),
          str(final)])
-    hoja_path = hoja(manifest, out)
+    hoja_path = hoja(manifest, out, dur=a.dur)
     from collections import Counter
     print(f"\nOK {final} · {len(manifest)} clips · {time.time()-t0:.0f}s · "
           f"vias={dict(Counter(m['via'] for m in manifest))}")

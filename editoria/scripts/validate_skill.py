@@ -729,7 +729,8 @@ try:
         _ID = __import__("PIL.ImageDraw", fromlist=["ImageDraw"])
         _texto_orig = _ID.ImageDraw.text
 
-        def _espia_letra(self, xy, text, fill=None, font=None, *a, **k):
+        def _espia_letra(self, xy, text, fill=None, font=None, *a,
+                         _tam_texto=_tam_texto, _texto_orig=_texto_orig, **k):
             if font is not None and str(text).strip() and self.im.size == (R.W, R.H):
                 t = str(text)
                 if any(c.isalnum() for c in t):
@@ -1071,11 +1072,13 @@ try:
               and abs(_lufs5 + 14) <= 1.0,
               f"plan con \"musica\": el MP4 sale con ella, del largo del video y a -14 LUFS ({_ds5}, {_lufs5} LUFS)")
         _apret = []
+        _base5_v = None
         _R5.aplicar_globales({"subtitulos": True})
         try:
             for _w5, _h5 in ((1080, 1920), (1920, 1080)):
                 _R5.formato(_w5, _h5)
-                _base5 = _R5.caja_segura()[3]
+                if (_w5, _h5) == (1080, 1920):
+                    _base5_v = _R5.caja_segura()[3]
                 _c5 = _R5.Ctx()
                 for t_, e_ in _m5.items():
                     _R5._ESCALA.clear()
@@ -1084,7 +1087,7 @@ try:
         finally:
             _R5.aplicar_globales({})
             _R5.formato(1080, 1920)
-        check(_base5 < _R5.caja_segura()[3] and not _apret,
+        check(_base5_v is not None and _base5_v < _R5.caja_segura()[3] and not _apret,
               f"\"subtitulos\": true sube el borde seguro y las escenas caben encima (≥ x0.85) "
               f"({', '.join(_apret) or 'todas'})")
 except (Exception, SystemExit) as ex:
@@ -1237,17 +1240,18 @@ except (Exception, SystemExit) as ex:
 
 try:
     import shorts_plan as SP
-    import tempfile as _tf
-    _ti = _tf.mkdtemp()   # carpeta privada (mktemp solo devuelve un nombre: carrera CWE-377)
+    _ti = _mkdtemp()   # carpeta privada registrada con atexit (sin fuga si falla)
     _srt = os.path.join(_ti, "subs.srt")
-    open(_srt, "w", encoding="utf-8").write(
-        "1\n00:00:11,000 --> 00:00:12,000\nHola\n\n"
-        "2\n00:00:50,000 --> 00:00:51,000\nFuera\n\n")
-    _td = _tf.mkdtemp()
+    with open(_srt, "w", encoding="utf-8") as _fh:
+        _fh.write(
+            "1\n00:00:11,000 --> 00:00:12,000\nHola\n\n"
+            "2\n00:00:50,000 --> 00:00:51,000\nFuera\n\n")
+    _td = _mkdtemp()
     _out, _ok, _tot = SP.retimear_srt(
         _srt, [{"id": "a", "from": 10.0, "to": 13.0},
                {"id": "b", "from": 40.0, "to": 46.0}], _td)
-    _txt = open(_out, encoding="utf-8").read()
+    with open(_out, encoding="utf-8") as _fh:
+        _txt = _fh.read()
     check(_ok == 1 and _tot == 2 and "00:00:01,000 --> 00:00:02,000" in _txt,
           "shorts_plan: retimea SRT al timeline de salida")
     import shutil as _sh

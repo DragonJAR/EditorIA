@@ -82,6 +82,8 @@ class Ctx:
         a=np.array(self.iso.split()[3])
         edge=np.array(Image.fromarray(a).filter(ImageFilter.FIND_EDGES))
         ys,xs=np.nonzero(edge>40)
+        if len(xs)==0:
+            return np.empty((0,2),dtype=float)
         pts=np.stack([xs,ys],axis=1)
         step=max(1,len(pts)//1100)
         pts=pts[::step]
@@ -311,15 +313,15 @@ def main():
     ctx=Ctx()
     print(f"trace: {len(ctx.trace)} puntos",flush=True)
     state={"tn":0,"trace_img":Image.new("RGBA",(W,H),(0,0,0,0))}
-    tmpd=a.out+".frames"; os.makedirs(tmpd,exist_ok=True)
-    for fi in range(N):
-        t=fi/FPS
-        render_frame(ctx,t,state).save(f"{tmpd}/f_{fi:04d}.png")
-        if fi%48==0: print(f"  {fi}/{N}  t={t:.1f}s",flush=True)
-    import sys as _sys
+    import sys as _sys, tempfile as _tf
     _sys.path.insert(0, os.path.join(BASE, "ffmpeg_tools"))
     from _comun import codificar_frames   # H.264 BT.709 exacto (color de marca fiel)
-    codificar_frames(f"{tmpd}/f_%04d.png", FPS, a.out, crf=18)
+    with _tf.TemporaryDirectory(prefix="film_marca_") as tmpd:
+        for fi in range(N):
+            t=fi/FPS
+            render_frame(ctx,t,state).save(f"{tmpd}/f_{fi:04d}.png")
+            if fi%48==0: print(f"  {fi}/{N}  t={t:.1f}s",flush=True)
+        codificar_frames(f"{tmpd}/f_%04d.png", FPS, a.out, crf=18)
     print("OK",a.out)
 
 if __name__=="__main__": main()

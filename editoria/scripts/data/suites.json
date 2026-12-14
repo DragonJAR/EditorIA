@@ -9,6 +9,7 @@
   "test_auditar_mapa.py",
   "test_auditar_plan.py",
   "test_auditoria_esquema.py",
+  "test_auditoria_regresiones.py",
   "test_beat_secciones.py",
   "test_blur_adaptativo.py",
   "test_cabecera.py",

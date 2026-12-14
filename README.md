@@ -252,7 +252,7 @@ EditorIA/
 ├── editoria.zip                       # Paquete listo para subir a Claude.ai
 ├── editoria/                          # Carpeta de la skill (kebab-case == name: editoria)
 │   ├── SKILL.md                       # Definición + frontmatter YAML + flujo principal
-│   ├── scripts/                       # 55 motores raíz + 21 en ffmpeg_tools/ + 92 en _tests/ = 168 scripts
+│   ├── scripts/                       # 55 motores raíz + 21 en ffmpeg_tools/ + 93 en _tests/ = 169 scripts
 │   │   ├── render_plan.py             # Motor principal de render por plan (46 escenas)
 │   │   ├── repertorio.py              # Catálogo único: 128 opciones (sugerir/resolver/demo_de)
 │   │   ├── catalogo_repertorio.py     # Video de las 128 opciones (sin fichas vacías)

@@ -61,13 +61,13 @@ def _paso_plan(plan, extra):
         if linea.startswith("OK") or linea.startswith("FALLO") or "errores" in linea.lower():
             detalle = linea.strip()
             break
-    return {"nombre": "plan", "ok": ok, "detalle": detalle or out.strip().splitlines()[-1:]}
+    return {"nombre": "plan", "ok": ok, "detalle": detalle or " ".join(out.strip().splitlines()[-1:])}
 
 
 def _paso_copy(plan, extra):
     rc, out = _correr([os.path.join(SCRIPTS, "lint_copy.py"), plan] + extra)
     m = re.search(r"COPY: (\d+) fallos, (\d+) avisos", out)
-    detalle = m.group(0) if m else out.strip().splitlines()[-1:]
+    detalle = m.group(0) if m else " ".join(out.strip().splitlines()[-1:])
     return {"nombre": "copy", "ok": rc == 0, "detalle": detalle}
 
 
@@ -342,7 +342,8 @@ def _paso_composicion(plan, video):
             res = json.load(f)
         if not res:
             return {"nombre": "composicion", "ok": False, "detalle": "el plan no midió nada"}
-        letra = min((r.get("letra_min") or 0) for r in res)
+        letras = [r["letra_min"] for r in res if r.get("letra_min")]
+        letra = min(letras) if letras else 0
         zona = min(float(r.get("zona", 1.0)) for r in res)
         solapes = [x for r in res for x in (r.get("solapes") or [])]
         ganchos = [int(r["gancho_px"]) for r in res if r.get("gancho_px") is not None]

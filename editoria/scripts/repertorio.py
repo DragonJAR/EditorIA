@@ -167,12 +167,24 @@ def _fila_tecnica(fila, intencion=None):
         out["intencion"] = intencion
     return out
 
+_CATALOGO_CACHE = (None, None)
+
+
 def catalogo():
     """Los tipos salen del dict SCENES de render_plan.py (fuente única)."""
-    with open(os.path.join(BASE, "render_plan.py"), encoding="utf-8") as fh:
+    global _CATALOGO_CACHE
+    ruta = os.path.join(BASE, "render_plan.py")
+    mtime = os.path.getmtime(ruta)
+    if _CATALOGO_CACHE[0] == mtime and _CATALOGO_CACHE[1] is not None:
+        return set(_CATALOGO_CACHE[1])
+    with open(ruta, encoding="utf-8") as fh:
         src = fh.read()
-    bloque = re.search(r"^SCENES\s*=\s*\{(.*?)\}\s*$", src, re.S | re.M).group(1)
-    return set(re.findall(r'"(\w+)"\s*:\s*sc_', bloque))
+    m = re.search(r"^SCENES\s*=\s*\{(.*?)\}\s*$", src, re.S | re.M)
+    if not m:
+        raise RuntimeError(f"no se encontro el dict SCENES en {ruta}")
+    tipos = frozenset(re.findall(r'"(\w+)"\s*:\s*sc_', m.group(1)))
+    _CATALOGO_CACHE = (mtime, tipos)
+    return set(tipos)
 
 
 def familias(datos=None):
@@ -544,7 +556,10 @@ def resolver(nombre, datos=None, efectos=None, gestos=None, captions=None):
             return _opcion_efecto(e)
     for look in efectos.get("looks_nombrados", []):
         if _norm_token(look.get("id")) == token:
-            base = resolver(look["de"], datos, efectos, gestos, captions)
+            de = look.get("de")
+            if not de or _norm_token(de) == token:
+                return None
+            base = resolver(de, datos, efectos, gestos, captions)
             if base:
                 base = dict(base)
                 base["look"] = look.get("look")
@@ -565,12 +580,13 @@ def resolver(nombre, datos=None, efectos=None, gestos=None, captions=None):
 def _score_opcion(texto, tokens, op):
     """Puntúa una opción contra un pedido en prosa."""
     score = 0
-    oid = op["id"]
+    oid = str(op["id"]).lower()
     oid_sp = oid.replace("-", " ")
     if oid in texto or oid_sp in texto:
         score += 50
     for a in op.get("aliases") or []:
-        for forma in {a, a.replace("-", " ")}:
+        al = str(a).lower()
+        for forma in {al, al.replace("-", " ")}:
             # el alias dicho tal cual («con barras») pesa más que uno que solo
             # aparece dentro de otra palabra («cifra» en «cifras de ventas»)
             if re.search(r"(?<![\w])" + re.escape(forma) + r"(?![\w])", texto):
@@ -902,6 +918,8 @@ def elegir(intenciones, evitar=(), semilla=0, datos=None, completo=False,
                 orden_ids = _rotar([o["id"] for o in pool], semilla, inten)
         else:
             orden_ids = _rotar([o["id"] for o in pool], semilla, inten)
+        if not orden_ids:
+            raise ValueError(f"intención sin opciones disponibles: {inten}")
         por_id = {o["id"]: o for o in pool}
         libre = [i for i in orden_ids if i not in evitar and i not in elegidas]
         oid = libre[0] if libre else orden_ids[0]
@@ -916,11 +934,6 @@ def elegir(intenciones, evitar=(), semilla=0, datos=None, completo=False,
         }
         # compat: consumidores antiguos leen solo 'escena'
         if fila["escena"] is None and not completo and not pedido:
-            fila["escena"] = oid
-        elif fila["escena"] is None and meta.get("motor") == MOTOR_ESCENA:
-            fila["escena"] = oid
-        # si solo hay escenas en el pool (default), escena siempre = opcion
-        if all(o.get("motor") == MOTOR_ESCENA for o in pool):
             fila["escena"] = oid
         mano.append(fila)
         elegidas.add(oid)
@@ -1223,7 +1236,7 @@ def main():
                     if o.get("producir"):
                         print(f"  producir: {o['producir']}")
             return 0 if hits else 1
-        evitar = {t for t in a.evitar.split(",") if t}
+        evitar = {t.strip() for t in a.evitar.split(",") if t.strip()}
         doms = []
         for ruta in a.anterior:
             viejo = _leer_plan(ruta)
