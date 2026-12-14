@@ -136,7 +136,24 @@ Reglas del mapa de SFX (ver `tecnicas-video.md` → Audio para tipos y niveles):
 ## Arreglo por compases (bar-splice)
 
 Cuando la música generada no cae en los momentos del video, se re-arregla por
-compases en vez de regenerar:
+compases en vez de regenerar. En una pieza narrada la voz fija los cortes, así
+que no se mueven ellos (eso es `beat_sync.py`): se mueve la música.
+
+```bash
+python scripts/beat_grid.py musica.mp3 --json grid.json      # qué compás es cuál
+python scripts/musica.py arreglar -m musica.mp3 --grid grid.json \
+    --tomar "4-12,silencio:1,12-20,16-" --plan plan.json \
+    --grid-out grid_pieza.json -o musica_pieza.wav
+```
+
+`--tomar` lista los tramos en orden: `A-B` son compases de la rejilla (B sin
+incluir), `silencio:N` son N compases vacíos y `A-` llega al final de la pista.
+Como todos miden compases enteros y el primero arranca en 0 s, el uno cae cada
+compás desde 0: con `--plan` (o `--cortes`) el comando dice cuántos cortes de
+la pieza caen ahí, con la misma cuenta de la puerta (±1 frame), y cuáles no.
+`--grid-out` guarda la rejilla de la pista ya arreglada, que es la que se le
+pasa después a `mezclar_audio.py --grid`: la de la pista fuente dejó de valer.
+Las reglas que el comando aplica:
 
 - Copiar compases completos (múltiplos de 4 beats) para que el fraseo siga
   musical; cada drop destino se toma de un compás fuente donde un build
