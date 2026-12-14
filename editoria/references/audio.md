@@ -162,7 +162,9 @@ python scripts/mezclar_audio.py plan.json --video out.mp4 \
 python scripts/ffmpeg_tools/loudness.py mezclado.mp4 -o final.mp4 -I -14 --tp -1.5
 ```
 
-`loudness.py` mide en dos pasadas y copia el video intacto. Si se normaliza
+`loudness.py` mide en dos pasadas y copia el video intacto. Si loudnorm no
+puede quedarse lineal (voz con picos), usa ganancia + limitador y verifica
+LUFS y techo sobre el archivo codificado. Si se normaliza
 después de la puerta, la pieza que se entrega es otra distinta de la que se
 midió: el video no cambia, pero el audio sí, y el veredicto ya no describe
 lo que sale.

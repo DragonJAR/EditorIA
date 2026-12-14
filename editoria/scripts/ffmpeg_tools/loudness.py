@@ -3,8 +3,10 @@
 
 Pasada 1: mide sonoridad integrada, true peak, LRA y umbral. Pasada 2:
 aplica loudnorm en modo lineal con esas mediciones, asi el resultado llega
-al objetivo sin el "bombeo" del modo de una sola pasada. El video se copia
-sin re-encodear.
+al objetivo sin el "bombeo" del modo de una sola pasada. Si la medicion no
+deja a loudnorm quedarse lineal (voz con picos: la ganancia pasaria el
+techo), la pasada 2 es ganancia lineal + un limitador sobremuestreado que
+solo toca los picos. El video se copia sin re-encodear.
 
 Objetivos comunes: -14 LUFS (YouTube/Spotify), -16 (Apple Podcasts),
 -23 (broadcast EBU).
@@ -47,18 +49,44 @@ def measure(path, I, tp, lra):
     return data
 
 
-def _normalizar_una(entrada, salida, lufs, tp, lra, bitrate, sample_rate, stats, duracion):
-    """Una pasada de normalización (la medición de la entrada se reutiliza)."""
+def loudnorm_lineal(stats, lufs, tp, lra):
+    """True si loudnorm se queda en modo lineal con esta medicion.
+
+    Es la regla de ffmpeg (libavfilter/af_loudnorm.c): con linear=true,
+    loudnorm se cambia SOLO a modo dinamico, sin error, si la medicion esta
+    incompleta (LRA 0, umbral -70, TP 99, I 0) o si la ganancia llevaria el
+    pico sobre el techo o el LRA pasa el objetivo. En dinamico la voz queda
+    corta y con el rango apretado (medido en 8 tomas reales de voz: entre
+    -15.0 y -16.0 LUFS con objetivo -14)."""
+    i, pico, rango, umbral = (float(stats[k]) for k in
+                              ("input_i", "input_tp", "input_lra", "input_thresh"))
+    if pico == 99 or umbral == -70 or rango == 0 or i == 0:
+        return False
+    return pico + (lufs - i) <= tp and rango <= lra
+
+
+def _normalizar_una(entrada, salida, lufs, tp, lra, bitrate, sample_rate, stats, duracion,
+                    ganancia=None):
+    """Una pasada de normalización (la medición de la entrada se reutiliza).
+    Con `ganancia` (dB) no usa loudnorm: ganancia lineal + limitador con el
+    techo en `tp`, sobremuestreado x4 para que limite el pico verdadero."""
     meta = probe(entrada)
     if not meta.get("audio"):
         die(f"{entrada} no tiene pista de audio", kind="input")
     stats = stats or measure(entrada, lufs, tp, lra)
-    af = (f"loudnorm=I={lufs}:TP={tp}:LRA={lra}"
-          f":measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}"
-          f":measured_thresh={stats['input_thresh']}:offset={stats['target_offset']}:linear=true:print_format=summary")
+    sr = sample_rate or meta["audio"].get("sample_rate") or 48000
+    if ganancia is None:
+        af = (f"loudnorm=I={lufs}:TP={tp}:LRA={lra}"
+              f":measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}"
+              f":measured_thresh={stats['input_thresh']}:offset={stats['target_offset']}:linear=true:print_format=summary")
+    else:
+        # alimiter admite limit desde 0.0625 (-24 dBFS). Sin `latency` (es de
+        # ffmpeg 5.1+ y el minimo es 4.4): el audio se corre 1 ms, el ataque.
+        limite = max(0.0625, 10 ** (tp / 20))
+        af = (f"volume={ganancia:.2f}dB,aresample={int(sr) * 4},alimiter=limit={limite:.4f}"
+              f":attack=1:release=40:level=false,aresample={sr}")
     if duracion:
         af += f",atrim=0:{duracion:.3f}"
-    sr = sample_rate or meta["audio"].get("sample_rate") or 48000
     ext = os.path.splitext(salida)[1].lower()
     cmd = ffmpeg_base() + ["-i", entrada, "-af", af, "-ar", str(sr)]
     if duracion:
@@ -74,7 +102,7 @@ def _normalizar_una(entrada, salida, lufs, tp, lra, bitrate, sample_rate, stats,
 
 
 def normalizar(entrada, salida, lufs=-14.0, tp=-1.5, lra=11.0, bitrate="192k", sample_rate=None, stats=None,
-               duracion=None, tp_max=None, reintentos=2):
+               duracion=None, tp_max=None, reintentos=4):
     """Normaliza en dos pasadas (mide → loudnorm lineal) de `entrada` a `salida`;
     el video se copia intacto. `duracion` recorta el audio a ese largo
     (loudnorm + AAC agregan ~0.1 s: el audio no debe pasar al video).
@@ -85,7 +113,16 @@ def normalizar(entrada, salida, lufs=-14.0, tp=-1.5, lra=11.0, bitrate="192k", s
     -14 LUFS y techo -1.5, el entregable salía a -0.8 dBTP y la entrega de
     Reels, techo -1.0, lo rechazaba). Si el resultado pasa `tp_max` (por
     defecto `tp` + 0.5), se repite con el techo bajado lo que se pasó, hasta
-    `reintentos` veces."""
+    `reintentos` veces.
+
+    MODO LINEAL VERIFICADO: si la medición no deja a loudnorm quedarse
+    lineal (`loudnorm_lineal`), loudnorm se cambiaría solo a dinámico y la
+    voz quedaría 1-2 LU corta (8 de 8 tomas reales de voz: ninguna lineal). En
+    ese caso usa ganancia lineal + limitador y corrige en lazo cerrado: el
+    techo baja lo que el resultado se pasó y la ganancia sube lo que le
+    faltó (hasta 3 dB por vuelta). El limitador deja el pico en el techo a
+    192 kHz, pero bajar a 48 kHz y el AAC le suman ~1 dB con chasquidos
+    agudos: con 2 reintentos el lazo no llegaba, con 4 sí."""
     tp_max = (tp + 0.5) if tp_max is None else tp_max
     stats = stats or measure(entrada, lufs, tp, lra)
     if stats.get("silent") and not STATE.dry_run:
@@ -93,19 +130,33 @@ def normalizar(entrada, salida, lufs=-14.0, tp=-1.5, lra=11.0, bitrate="192k", s
         import shutil
         shutil.copyfile(entrada, salida)
         return stats
-    res = _normalizar_una(entrada, salida, lufs, tp, lra, bitrate, sample_rate, stats, duracion)
-    for _ in range(max(0, int(reintentos))):
+    ganancia = None
+    reintentos = max(0, int(reintentos))
+    for intento in range(reintentos + 1):
+        # en --dry-run la medicion es inventada: no decide nada
+        if ganancia is None and not STATE.dry_run and not loudnorm_lineal(stats, lufs, tp, lra):
+            ganancia = lufs - float(stats["input_i"])
+            info(f"loudnorm no puede quedarse lineal (pico {float(stats['input_tp']):.1f} dBTP, "
+                 f"LRA {float(stats['input_lra']):.1f} LU): ganancia {ganancia:+.1f} dB + limitador")
+        res = _normalizar_una(entrada, salida, lufs, tp, lra, bitrate, sample_rate, stats,
+                              duracion, ganancia)
         if STATE.dry_run or res.get("silent"):
             break
         exceso = float(res["input_tp"]) - tp_max
-        if exceso <= 0:
+        falta = lufs - float(res["input_i"])
+        if exceso <= 0 and (ganancia is None or abs(falta) <= 0.5):
             break
-        # loudnorm solo admite TP en [-9, 0]: por debajo, el filtro falla
-        tp = max(-9.0, round(tp - exceso - 0.3, 2))
-        info(f"true peak {float(res['input_tp']):.1f} dBTP sobre el techo {tp_max}: "
-             f"repito con TP {tp}")
-        res = _normalizar_una(entrada, salida, lufs, tp, lra, bitrate, sample_rate,
-                              None, duracion)
+        if intento == reintentos:
+            info(f"tras {reintentos} reintentos el resultado queda a {float(res['input_i']):.1f} LUFS "
+                 f"y {float(res['input_tp']):.1f} dBTP (objetivo {lufs}, techo {tp_max})")
+            break
+        if exceso > 0:
+            # loudnorm solo admite TP en [-9, 0]: por debajo, el filtro falla
+            tp = max(-9.0, round(tp - exceso - 0.3, 2))
+            info(f"true peak {float(res['input_tp']):.1f} dBTP sobre el techo {tp_max}: "
+                 f"repito con TP {tp}")
+        if ganancia is not None:
+            ganancia += max(-3.0, min(3.0, falta))
     return res
 
 
