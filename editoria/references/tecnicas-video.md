@@ -749,7 +749,11 @@ toma con corrección de exposición — no un grade global al video entero. Fluj
 medir → proponer perfil (natural/vibrant/cinematic/warm/cool/documentary/
 punchy) → generar candidatos → validarlos (pieles protegidas, negros no
 aplastados) antes de promover. Un grade global aplana tomas que necesitaban
-tratamientos opuestos.
+tratamientos opuestos. `grade.py --auto` hace la parte de medir y corregir:
+balance de blancos con los neutros de la toma, niveles, exposición con gamma
+acotada y la piel protegida (informa cuánto cambia su luz y su tono); deja la
+LUT junto a la salida (`toma_grade.mp4` → `toma_grade_auto.cube`) y el grade
+de marca va encima.
 
 Disciplina: un look consistente en todos los planos; el grain va DESPUÉS del
 grade final.

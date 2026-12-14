@@ -49,6 +49,7 @@
   "test_etiquetas_y_layout.py",
   "test_ffmpeg_tools.py",
   "test_firma_plan.py",
+  "test_grade_auto.py",
   "test_grano_y_subrayado.py",
   "test_guard_doctrina.py",
   "test_guard_entorno.py",

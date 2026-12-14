@@ -1,6 +1,6 @@
 # Mapa de EditorIA — el índice de la skill
 
-76 referencias, 55 scripts, 21 herramientas de ffmpeg y 93 suites de tests. Este
+76 referencias, 55 scripts, 21 herramientas de ffmpeg y 94 suites de tests. Este
 archivo dice **dónde está cada cosa**, **cuál es la fuente canónica** de cada
 idea y **por dónde se entra** según la tarea. Sin este mapa, la skill es un
 archivo con piezas sueltas; con el mapa, es un sistema.
