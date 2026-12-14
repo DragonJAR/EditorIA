@@ -221,6 +221,93 @@ class TestCliHelpAndModularImports(unittest.TestCase):
         self.assertEqual(faltan, {"x"})
 
 
+class TestAlinearWhisperCpp(unittest.TestCase):
+    """whisper.cpp (`whisper-cli -oj -ojf -ml 1 -sow`) da un segmento por
+    palabra con offsets en ms; no tiene `words[]` como openai-whisper."""
+
+    JSON_CPP = {"transcription": [
+        {"offsets": {"from": 0, "to": 0}, "text": "",
+         "tokens": [{"text": "[_BEG_]", "p": 0.99}]},
+        {"offsets": {"from": 0, "to": 440}, "text": " Hola,",
+         "tokens": [{"text": "[_BEG_]", "p": 0.99}, {"text": " Hola", "p": 0.8},
+                    {"text": ",", "p": 1.0}]},
+        {"offsets": {"from": 1200, "to": 1560}, "text": " edición",
+         "tokens": [{"text": " ed", "p": 0.9}, {"text": "ición", "p": 0.7}]},
+    ]}
+
+    def test_parsea_un_segmento_por_palabra_de_whisper_cpp(self):
+        import alinear as AL
+        palabras = AL._parsear_json_whisper(self.JSON_CPP)
+        self.assertEqual([(t, i, f) for t, i, f, _ in palabras],
+                         [("Hola,", 0.0, 0.44), ("edición", 1.2, 1.56)])
+        self.assertAlmostEqual(palabras[0][3], 0.9)
+        self.assertAlmostEqual(palabras[1][3], 0.8)
+
+    def test_token_sin_probabilidad_vale_lo_que_en_los_otros_motores(self):
+        # un token con "p" nula o en 0 pesa 0.5, la misma regla que ya siguen
+        # las ramas de openai-whisper y faster-whisper
+        import alinear as AL
+        data = {"transcription": [
+            {"offsets": {"from": 0, "to": 300}, "text": " Hola",
+             "tokens": [{"text": " Hola", "p": None}]},
+            {"offsets": {"from": 300, "to": 700}, "text": " mundo",
+             "tokens": [{"text": " mun", "p": 0.0}, {"text": "do", "p": 0.9}]}]}
+        palabras = AL._parsear_json_whisper(data)
+        self.assertEqual([t for t, *_ in palabras], ["Hola", "mundo"])
+        self.assertAlmostEqual(palabras[0][3], 0.5)
+        self.assertAlmostEqual(palabras[1][3], 0.7)
+
+    def test_formato_openai_whisper_sigue_igual(self):
+        import alinear as AL
+        data = {"segments": [{"words": [
+            {"word": " Hola", "start": 0.1, "end": 0.4, "probability": 0.9},
+            {"word": " ", "start": 0.4, "end": 0.4},
+            {"word": "mundo", "start": 0.5, "end": 0.9}]}]}
+        self.assertEqual(AL._parsear_json_whisper(data),
+                         [("Hola", 0.1, 0.4, 0.9), ("mundo", 0.5, 0.9, 0.5)])
+
+    def _correr_con_cli_falso(self, rc=0, stderr=""):
+        import alinear as AL
+        from unittest import mock
+        llamadas = []
+
+        def run_falso(cmd, **kw):
+            llamadas.append(cmd)
+            if rc == 0:
+                base = cmd[cmd.index("-of") + 1]
+                with open(base + ".json", "w", encoding="utf-8") as fh:
+                    json.dump(self.JSON_CPP, fh)
+            return subprocess.CompletedProcess(cmd, rc, "", stderr)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(AL.shutil, "which",
+                                  lambda n: "/x/whisper-cli" if n == "whisper-cli" else None), \
+                mock.patch.object(AL.subprocess, "run", run_falso):
+            AL._ERRORES_ASR.clear()
+            from pathlib import Path
+            palabras = AL._whisper_cli_palabras(Path(tmp) / "a.wav", "base", "es")
+        return palabras, llamadas[0], list(AL._ERRORES_ASR)
+
+    def test_whisper_cli_recibe_flags_validos_y_devuelve_palabras(self):
+        palabras, cmd, _ = self._correr_con_cli_falso()
+        # los flags booleanos de whisper-cli no llevan valor: un "false" suelto
+        # se toma como archivo de entrada, y --print-realtime ya no existe
+        self.assertNotIn("false", cmd)
+        self.assertNotIn("--print-realtime", cmd)
+        for flag in ("-oj", "-ojf", "-sow", "-np"):
+            self.assertIn(flag, cmd)
+        self.assertEqual(cmd[cmd.index("-ml") + 1], "1")
+        self.assertEqual(cmd[cmd.index("-l") + 1], "es")
+        self.assertEqual([p[0] for p in palabras], ["Hola,", "edición"])
+
+    def test_fallo_de_whisper_cli_queda_en_los_motivos(self):
+        palabras, _, errores = self._correr_con_cli_falso(rc=1, stderr="error: unknown argument: -x")
+        self.assertEqual(palabras, [])
+        self.assertEqual(len(errores), 1)
+        self.assertEqual(errores[0][0], "whisper.cpp")
+        self.assertIn("unknown argument", errores[0][1])
+
+
 class TestAuditarPlanAndCliInputGuards(unittest.TestCase):
     def test_auditar_estructura_handles_missing_from_to_with_at_without_typeerror(self):
         plan = {
