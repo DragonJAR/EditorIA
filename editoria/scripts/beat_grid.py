@@ -116,6 +116,8 @@ def rms_por_frame(x):
 def onset(x):
     rms = rms_por_frame(x)
     if np is not None:
+        if len(rms) == 0:
+            return np.array([], dtype=np.float32)
         e = np.log(rms + 1e-5)
         return np.maximum(0, np.diff(e, prepend=e[0]))
     logs = [math.log(r + 1e-5) for r in rms]
@@ -271,9 +273,12 @@ def analizar(ruta, min_bpm=90, max_bpm=140, delta=3.0, espera=200):
     on_baja, on_full, rms = onset(banda_baja), onset(banda_completa), rms_por_frame(banda_completa)
     n = min(len(on_baja), len(on_full))
     picos = picos_transitorios(on_full, rms, dur, delta=delta, wait_ms=espera)
+    if n == 0:
+        return {"bpm": round((min_bpm + max_bpm) / 2, 1), "beat0": 0.0, "compas0": 0.0,
+                "duracion": round(dur, 3), "beats": [], "medios": [], "compases": [], "picos": []}
     if np is not None:
         env = maximum_filter1d(
-            on_baja[:n] / (on_baja.max() + 1e-9) + 0.5 * on_full[:n] / (on_full.max() + 1e-9), 3)
+            on_baja[:n] / (on_baja[:n].max() + 1e-9) + 0.5 * on_full[:n] / (on_full[:n].max() + 1e-9), 3)
         bpm, b0 = ajustar_rejilla(env, dur, min_bpm, max_bpm)
         beat = 60 / bpm
         nb = max(1, int((dur - b0) / beat))
@@ -287,7 +292,9 @@ def analizar(ruta, min_bpm=90, max_bpm=140, delta=3.0, espera=200):
             ks = kick[fase + c * 4: fase + c * 4 + 4]
             t = c0 + c * 4 * beat
             i0_, i1_ = int(t * FPS), int((t + 4 * beat) * FPS)
-            db = 20 * np.log10(rms[i0_:i1_].mean() + 1e-9)
+            seg_r = rms[i0_:i1_]
+            mean_r = float(seg_r.mean()) if len(seg_r) else 0.0
+            db = 20 * np.log10(mean_r + 1e-9)
             compases.append({"compas": c, "t": round(t, 3), "kick": "".join("K" if k > umbral else "." for k in ks),
                              "db": round(float(db), 1)})
     else:

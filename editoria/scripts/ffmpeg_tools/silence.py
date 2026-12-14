@@ -19,7 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _comun import (video_args, aac_args, add_common, apply_common, cfr_args, audio_codec_for,
                     asegurar_padre, default_output, die, emit, ffmpeg_base, info, print_json, probe,
-                    require_tool, run)
+                    require_tool, run, verify_output)
 
 SIL_RE = re.compile(r"silence_(start|end): ([0-9.]+)")
 
@@ -128,8 +128,8 @@ def main():
     else:  # output solo-audio: codec segun el contenedor (wav->pcm, mp3->mp3, ...)
         cmd += ["-vn", "-af", af] + audio_codec_for(output) + [output]
     run(cmd)
-    r = probe(output, role="output")
-    info(f"escribi {output} ({r['duration']:.3f}s, esperado ~{kept:.3f}s)")
+    r = verify_output(output)
+    info(f"escribi {output} ({(r.get('duration') or 0.0):.3f}s, esperado ~{kept:.3f}s)")
     if args.json:
         emit(output, **summary)
     else:

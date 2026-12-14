@@ -235,17 +235,18 @@ def refinar_energia(audio: "np.ndarray", palabras: list[tuple[str, float, float,
     mal (duración 0 o tarde).
     """
     env = envolvente_db(audio)
+    fps_env = SR / max(1, SR // 100)   # envolvente_db usa hop = SR // 100 (~100 Hz)
     out: list[tuple[str, float, float, float]] = []
     for idx, (texto, ini, fin, prob) in enumerate(palabras):
-        i0 = max(0, int(ini * SR))
-        i1 = min(len(env), max(i0 + 1, int(fin * SR)))
+        i0 = max(0, int(ini * fps_env))
+        i1 = min(len(env), max(i0 + 1, int(fin * fps_env)))
         energia = float(env[i0:i1].mean()) if i1 > i0 else -60.0
         if energia > -40:
             out.append((texto, ini, fin, prob))
             continue
         # palabra en silencio (el ASR la ubicó mal): sin voz donde dice estar
-        izq = max(0, int((ini - ventana) * SR))
-        der = min(len(env), int((fin + ventana) * SR))
+        izq = max(0, int((ini - ventana) * fps_env))
+        der = min(len(env), int((fin + ventana) * fps_env))
         if der <= izq:   # borde del audio: no hay ventana que revisar
             out.append((texto, ini, fin, prob))
             continue

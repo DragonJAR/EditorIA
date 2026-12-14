@@ -13,9 +13,11 @@ tiempo real (medido con audio real), y un margen fijo menor que ese error
 rechazaba planes cuya narración cabía de verdad.
 Además detecta «tells» de pieza generada (jerga de marketing, emoji como
 icono, placeholders, prueba social sin fuente, titulares largos, la misma
-escena tres veces, cadencia de metrónomo...): siempre AVISO, nunca ERROR,
-porque una excepción deliberada es legítima. Se silencian con `"tells_ok":
-["codigo"]` en el plan o con --sin-tells (references/direccion-de-arte.md).
+escena tres veces, cadencia de metrónomo, ausencia de gancho al abrir,
+escenas sin `siguiente`/motivo para la siguiente...): siempre AVISO, nunca
+ERROR, porque una excepción deliberada es legítima. Se silencian con
+`"tells_ok": ["codigo"]` en el plan o con --sin-tells
+(references/direccion-de-arte.md; gancho+hilo: references/dramaturgia.md).
 Reporta cada hallazgo con su timestamp. Solo stdlib.
 """
 import argparse, json, os, re, statistics, sys
@@ -280,8 +282,12 @@ def auditar_estructura(plan, tol=0.05, min_final=2.0):
     por_indice = {idx: e for idx, e in con_voz}
     for a in reloj["alertas"]:
         idx = a["escena_index"]
+        if idx not in por_indice:
+            continue
         n, dur = a["silabas"], a["tiempo_estimado"]
         fr_v = _t_num(por_indice[idx].get("from"))
+        if fr_v is None:
+            continue
         if a["contra_final"]:
             add("ERROR", fr_v, f"escena {idx}: la voz ({n} sílabas ≈ {dur:.1f}s) "
                 f"se sale del final del video en {a['exceso_segundos']:.1f}s — "
@@ -292,16 +298,21 @@ def auditar_estructura(plan, tol=0.05, min_final=2.0):
                 f"alargar la escena o recortar el texto")
     for a in reloj["avisos"]:
         idx = a["escena_index"]
+        if idx not in por_indice:
+            continue
         n, dur = a["silabas"], a["tiempo_estimado"]
         fr_v = _t_num(por_indice[idx].get("from"))
+        if fr_v is None:
+            continue
         if a["contra_final"]:
             # La voz que se sale del FINAL DEL VIDEO no tiene otra imagen que
             # la tape: se corta contra el borde. Con la estimacion no se
             # puede PROBAR el corte, asi que sale como aviso; el que falla
             # es el TTS real.
             dur_video = _t_num(plan.get("duracion"))
+            dur_txt = f"{dur_video:.1f}s" if dur_video is not None else f"{plan.get('duracion')}s"
             add("AVISO", fr_v, f"escena {idx}: la voz puede salirse del final del video "
-                f"(estimada hasta {fr_v + AIRE_VOZ + dur:.1f}s, el video dura {dur_video:.1f}s) — "
+                f"(estimada hasta {fr_v + AIRE_VOZ + dur:.1f}s, el video dura {dur_txt}) — "
                 f"verificar con voz_off.py / voz_local.py (miden el audio real)")
         else:
             add("AVISO", fr_v, f"escena {idx}: la voz ({n} sílabas ≈ "
@@ -358,8 +369,12 @@ def sugerir_tipo(tipo):
     «dona», «cita»): alias del repertorio (`alias_escenas`) y, si no, el más
     parecido. None si nada se parece."""
     import difflib
+    # Id canónico (y alias ya resueltos) antes que un parecido difuso.
+    res = REP.resolver(str(tipo).strip())
+    if res and res.get("motor") == REP.MOTOR_ESCENA:
+        return res["id"]
     alias = REP.alias_escenas()
-    t = str(tipo).strip().lower()
+    t = str(tipo).strip().lower().replace("-", "_")
     if t in alias:
         return alias[t]
     por_minus = {x.lower(): x for x in TIPOS_VALIDOS}
@@ -625,7 +640,7 @@ def auditar_tells(plan, anteriores=None):
     # 39 tipos y el indice por intencion (references/intencion-escena.md)
     # da la escena por ARGUMENTO: este aviso mide el sintoma, la eleccion
     # sigue siendo del argumento, no de una cuota.
-    tipos = [e.get("tipo") for _, e in escenas]
+    tipos = [str(e.get("tipo") or "?") for _, e in escenas]
     n_tipos = len(tipos)
     if n_tipos >= 6:
         distintos = sorted(set(tipos))
@@ -733,6 +748,37 @@ def auditar_tells(plan, anteriores=None):
                     "texto de las escenas largas y reparte el aire (ritmo.md)")
             else:
                 add("cadencia-uniforme", 0.0, f"las {len(durs)} escenas duran casi lo mismo (CV {cv:.2f} < {CV_MIN_CADENCIA}): se lee como metrónomo (ritmo.md); varía las duraciones o decláralo en \"tells_ok\": [\"cadencia-uniforme\"] si es deliberado")
+
+    # Gancho + hilo (references/dramaturgia.md): la primera escena cubre el
+    # arranque y es de la familia `gancho`; cada escena no final declara
+    # `siguiente` (motivo para seguir). Siempre AVISO; se silencia con
+    # tells_ok — mismo patrón que el resto de tells de oficio.
+    if ordenadas:
+        i0, e0 = ordenadas[0]
+        t0 = _t_num(e0.get("from"))
+        tipo0 = e0.get("tipo") or "?"
+        fam_gancho = list(REP.familias().get("gancho") or [])
+        if t0 is not None and t0 > 0.5:
+            add("sin-gancho", t0,
+                f"la primera escena ({tipo0}) empieza en t={t0:.2f}s (> 0.5): "
+                "el gancho tiene que cubrir el arranque (0–3 s). "
+                "references/dramaturgia.md §2; o \"tells_ok\": [\"sin-gancho\"]")
+        elif tipo0 not in fam_gancho:
+            add("sin-gancho", t0 or 0.0,
+                f"escena {i0} ({tipo0}) abre la pieza pero no es de la familia "
+                f"gancho ({'/'.join(fam_gancho)}): el hook se planea primero "
+                "(dramaturgia.md; repertorio.py sugerir --intenciones gancho,…). "
+                "Si el corte no abre nada, \"tells_ok\": [\"sin-gancho\"]")
+        if len(ordenadas) >= 2:
+            for k, (i, e) in enumerate(ordenadas):
+                if k == len(ordenadas) - 1:
+                    continue
+                puente = e.get("siguiente")
+                if not (isinstance(puente, str) and puente.strip()):
+                    add("sin-motivo-siguiente", _t_num(e.get("from")) or 0.0,
+                        f"escena {i} ({e.get('tipo', '?')}): falta `siguiente` "
+                        "(motivo para la siguiente; una línea, no copy en pantalla). "
+                        "dramaturgia.md §4; o \"tells_ok\": [\"sin-motivo-siguiente\"]")
     return out
 
 def _aviso_caption_central(plan, caption_position):

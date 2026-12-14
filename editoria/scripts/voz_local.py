@@ -256,11 +256,13 @@ def _sintetizar_say(texto, voz, velocidad, destino):
     if proc.returncode != 0:
         # Some voices fail with the explicit format flags: retry with the
         # default (AIFF-C) and convert with ffmpeg.
-        aiff = os.path.join(dir_temp(), "frase.aiff")
-        subprocess.run(["say", "-v", voz, "-r", str(velocidad), "-o", aiff, texto],
-                       check=True, capture_output=True, timeout=180)
-        subprocess.run(ffmpeg_base() + ["-i", aiff, "-ar", "22050", "-ac", "1", destino],
-                       check=True, capture_output=True, timeout=180)
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="editoria_say_") as td:
+            aiff = os.path.join(td, "frase.aiff")
+            subprocess.run(["say", "-v", voz, "-r", str(velocidad), "-o", aiff, texto],
+                           check=True, capture_output=True, timeout=180)
+            subprocess.run(ffmpeg_base() + ["-i", aiff, "-ar", "22050", "-ac", "1", destino],
+                           check=True, capture_output=True, timeout=180)
         return
     if not os.path.exists(destino) or os.path.getsize(destino) < 128:
         die(f"la voz del sistema no produjo audio: {proc.stderr.strip()[:200]}")
@@ -277,12 +279,13 @@ def _sintetizar_powershell(texto, voz, velocidad, destino):
     ps = shutil.which("powershell") or shutil.which("pwsh")
     factor = max(0, min(10, round(velocidad / 30)))
     esc = texto.replace("'", "''")
+    esc_dest = str(destino).replace("'", "''")
     cmd = (f"Add-Type -AssemblyName System.Speech; "
            f"$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
            f"$s.Rate = {factor}; ")
     if voz:
         cmd += f"$s.SelectVoice('{voz.replace(chr(39), chr(39) + chr(39))}'); "
-    cmd += (f"$s.SetOutputToWaveFile('{destino}'); $s.Speak('{esc}'); "
+    cmd += (f"$s.SetOutputToWaveFile('{esc_dest}'); $s.Speak('{esc}'); "
             f"$s.Dispose()")
     proc = subprocess.run([ps, "-NoProfile", "-Command", cmd],
                           capture_output=True, text=True, timeout=300)

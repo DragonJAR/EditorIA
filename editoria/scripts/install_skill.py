@@ -26,7 +26,9 @@ def install(source, destination, *, copy=False, repair_broken_link=False):
     if not os.path.isfile(skill_file):
         raise InstallError(f"Source is not an EditorIA skill directory: {source} (SKILL.md missing)")
     try:
-        destination_is_nested = os.path.commonpath([source, destination]) == source
+        real_src = os.path.realpath(source)
+        real_dst = os.path.join(os.path.realpath(os.path.dirname(destination)), os.path.basename(destination))
+        destination_is_nested = os.path.commonpath([real_src, real_dst]) == real_src
     except ValueError:
         destination_is_nested = False  # e.g. different Windows drive letters
     if destination_is_nested:

@@ -301,7 +301,7 @@ def _medir_plan(plan):
         datos = json.load(f)
     R.resolver_medios(datos, os.path.dirname(os.path.abspath(plan["ruta"])))
     MA._init()
-    f = "h" if str(datos.get("tamano", "")).startswith("1920") else "v"
+    f = MA.formato_de_tamano(datos.get("tamano"))
     globales = {k: datos[k] for k in ("numeros", "subtitulos") if k in datos}
     R.aplicar_globales(globales)
     datos["escenas"] = R.preparar_escenas(MA._ctx(f), datos)

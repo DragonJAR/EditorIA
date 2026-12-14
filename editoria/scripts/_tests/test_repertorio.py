@@ -204,6 +204,30 @@ class TestCatalogoUnico(unittest.TestCase):
         # colisión CVE/escena: timeline es escena; edit-timeline es efecto
         self.assertEqual(REP.resolver("timeline")["motor"], REP.MOTOR_ESCENA)
         self.assertEqual(REP.resolver("edit-timeline")["motor"], REP.MOTOR_EFECTO)
+        self.assertEqual(REP.resolver("timeline-edicion")["id"], "edit-timeline")
+
+    def test_id_canonico_gana_al_alias(self):
+        """`lista` y `checklist` son ids del catálogo: un alias no los tapa."""
+        lista = REP.resolver("lista")
+        self.assertEqual(lista["id"], "lista")
+        self.assertEqual(lista["motor"], REP.MOTOR_ESCENA)
+        check = REP.resolver("checklist")
+        self.assertEqual(check["id"], "checklist")
+        self.assertNotEqual(check["motor"], REP.MOTOR_ESCENA)
+        self.assertEqual(REP.resolver("listado")["id"], "pasos")
+        self.assertEqual(REP.resolver("casillas")["id"], "constancia")
+        self.assertEqual(REP.resolver("Bars")["id"], "bars")
+        self.assertEqual(REP.resolver("rotulo-inferior")["id"], "rotulo_inferior")
+        self.assertEqual(REP.resolver("orb-open")["id"], "orbOpen")
+        self.assertEqual(REP.resolver("cuenta-atras-flip")["id"], "countdown-flip")
+        self.assertEqual(REP.resolver("pastel")["id"], "pie")
+        self.assertEqual(REP.resolver("pastel-tipografia")["id"], "pastel-word")
+
+    def test_validar_falla_si_un_alias_tapa_un_id(self):
+        datos = json.loads(json.dumps(REP.cargar()))
+        datos["alias_escenas"]["lista"] = "pasos"
+        malos = REP.validar(datos)
+        self.assertTrue(any("lista" in m and "choca" in m for m in malos), malos)
 
     def test_cada_escena_declara_ocasion(self):
         """detalle_escenas: la skill sabe DÓNDE poner cada escena del plan."""
@@ -276,12 +300,18 @@ class TestEleccionDeAnimaciones(unittest.TestCase):
     repertorio y del catálogo generado, no de una copia en el test.
     """
 
-    SELECTOR = ("canvas", "hand-draw", "remotion", "hyperframes", "3d", "diagrama")
+    SELECTOR = (
+        "canvas", "hand-draw", "remotion", "hyperframes", "3d", "diagrama",
+        "manim", "handraw-estilo", "pintura-cpu",
+    )
     ALIAS = {
         "p5": "canvas",
         "acuarela": "canvas",
         "trazo": "hand-draw",
         "diagramas": "diagrama",
+        "manimce": "manim",
+        "handraw": "handraw-estilo",
+        "inkpaint": "pintura-cpu",
     }
 
     def test_cada_opcion_dice_cuando_cuando_no_y_como_pedirla(self):
@@ -310,11 +340,14 @@ class TestEleccionDeAnimaciones(unittest.TestCase):
             r = REP.resolver(nombre)
             self.assertIsNotNone(r, nombre)
             self.assertEqual(r["motor"], REP.MOTOR_TECNICA, nombre)
-            ruta = r["producir"].split("·", 1)[0].strip()
+            # doc = último trozo tras · (receta clone-on-demand · references/…)
+            ruta = r["producir"].split("·")[-1].strip()
             self.assertTrue(
                 os.path.isfile(os.path.join(os.path.dirname(SCRIPTS), ruta)),
                 ruta,
             )
+            if nombre in ("manim", "handraw-estilo", "pintura-cpu"):
+                self.assertIn("motores_externos.py receta", r["producir"], nombre)
         for alias, canon in self.ALIAS.items():
             self.assertEqual(REP.resolver(alias)["id"], canon)
         self.assertEqual(REP.resolver("camino")["motor"], REP.MOTOR_ESCENA)
@@ -356,11 +389,11 @@ class TestEleccionDeAnimaciones(unittest.TestCase):
 
 
 class TestDemoVisualCatalogo(unittest.TestCase):
-    """Cada una de las 125 opciones tiene demo visible (sin ficha vacía)."""
+    """Cada opción del catálogo tiene demo visible (sin ficha vacía)."""
 
     def test_demo_de_cubre_todo_el_catalogo(self):
         ops = REP.catalogo_opciones()
-        self.assertEqual(len(ops), 125)
+        self.assertEqual(len(ops), 128)
         vias = set()
         for oid, o in ops.items():
             d = REP.demo_de(o)

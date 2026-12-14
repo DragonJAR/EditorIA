@@ -415,7 +415,7 @@ def _sustituir(partes, assets, scratch=None, plan_key="plan"):
     salida = []
     anterior = None
     for p in partes:
-        base = os.path.basename(p)
+        base = os.path.basename(p.rstrip("/\\"))
         ext = os.path.splitext(base)[1].lower()
         # la salida se reconoce POR la bandera que la precede, y se comprueba
         # ANTES que la extension: si no, "final.mp4" se sustituiria por el
@@ -541,8 +541,11 @@ def _correr_comando(skill_dir, cmd, tmp, assets, timeout=120):
             # el comando y SUS HIJOS: si solo se mata al padre, el nieto
             # sigue con el grupo y el trabajo de la maquina
             try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
+                if hasattr(os, "killpg") and hasattr(signal, "SIGKILL"):
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                else:
+                    proc.kill()
+            except (ProcessLookupError, PermissionError, OSError, AttributeError):
                 proc.kill()
             try:
                 proc.wait(timeout=10)

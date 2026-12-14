@@ -128,6 +128,8 @@ def frames_finos(video):
 def _por_bloques(fr, fn, bloque=4096):
     """Aplica fn a bloques de frames y concatena: memoria acotada en videos largos."""
     import numpy as np
+    if len(fr) == 0:
+        return np.array([], dtype=np.float32)
     return np.concatenate([fn(fr[i:i + bloque]) for i in range(0, len(fr), bloque)])
 
 
@@ -173,7 +175,8 @@ def sobresaltos(video, tiempos, dur):
     import numpy as np
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-vn", "-ac", "1", "-ar", "8000",
                         "-f", "s16le", "-"], capture_output=True)
-    x = np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32) / 32768
+    raw_a = r.stdout[: len(r.stdout) // 2 * 2]
+    x = np.frombuffer(raw_a, dtype=np.int16).astype(np.float32) / 32768
     if len(x) < 8000:
         return []
     def db(a, b):
@@ -273,13 +276,13 @@ def contact_sheet(video, defectos, dur, salida, n_muestras=12, safe=None,
                             "-vf", "scale=270:-2", "-frames:v", "1", fp],
                            capture_output=True)
             if os.path.exists(fp):
-                tiles.append((t, Image.open(fp).convert("RGB")))
+                with Image.open(fp) as _im:
+                    tiles.append((t, _im.convert("RGB")))
         if not tiles:
             die("no se pudo extraer ningún frame")
         tw, th = tiles[0][1].size
         cols = 4
-        rows = (len(tiles) + cols - 1) / cols
-        rows = int(rows + 0.999)
+        rows = (len(tiles) + cols - 1) // cols
         sheet = Image.new("RGB", (cols * tw, rows * (th + 22)), (20, 20, 20))
         dr = ImageDraw.Draw(sheet)
         defect_ts = {d["t0"] for d in defectos}

@@ -56,10 +56,15 @@ def frame_diffs(video):
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                             "-show_entries", "stream=width,height",
                             "-of", "csv=p=0", video],
-                           capture_output=True, text=True).stdout.strip().split(",")
-    w, h = int(probe[0]), int(probe[1])
-    h320 = max(1, round(h * 320 / w))
+                           capture_output=True, text=True)
+    parts = probe.stdout.strip().split(",")
+    if probe.returncode != 0 or len(parts) < 2 or not parts[0] or not parts[1]:
+        return 6.0, np.array([], dtype=np.float32)
+    w, h = int(parts[0]), int(parts[1])
+    h320 = max(1, round(h * 320 / max(1, w)))
     n = len(raw) // (320 * h320)
+    if n < 2:
+        return 6.0, np.array([], dtype=np.float32)
     frames = np.frombuffer(raw[:n * 320 * h320], dtype=np.uint8).reshape(n, -1).astype(np.float32)
     diffs = np.abs(np.diff(frames, axis=0)).mean(axis=1)
     return 6.0, diffs
@@ -67,7 +72,7 @@ def frame_diffs(video):
 
 def auto_cortes(video):
     out = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", video,
+        ["ffmpeg", "-v", "info", "-i", video,
          "-filter:v", "select='gt(scene,0.35)',showinfo",
          "-f", "null", "-"], capture_output=True, text=True)
     cortes = [0.0]

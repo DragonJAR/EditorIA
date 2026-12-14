@@ -97,13 +97,14 @@ def _tiene_alfa(ruta):
             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
+    if r.returncode != 0:
+        return None
     salida = (r.stdout or "").strip().lower()
     if not salida:
         return None
     if "alpha_mode=1" in salida:
         return True
-    pix = salida.splitlines()[-1].strip()
-    return any(m in pix for m in ("rgba", "yauva", "yuva", "argb", "abgr", "bgra"))
+    return any(m in salida for m in ("rgba", "yuva", "argb", "abgr", "bgra"))
 
 
 def velo_png(destino, ancho=1080, alto=1920, fuerza=1.0):
@@ -246,139 +247,146 @@ def componer(base, capa, salida, audio=None, velo="auto", fps=24,
 
     velo_ruta = None
     temporal = None
-    if velo not in (None, "0", 0, 0.0, "no"):
-        if isinstance(velo, str) and velo not in ("auto",):
-            velo_ruta = velo
-            if not os.path.isfile(velo_ruta):
-                avisos.append(f"el velo {velo_ruta} no existe: se compone sin velo")
-                velo_ruta = None
-        else:
-            fuerza = 1.0 if velo == "auto" else float(velo)
-            _, w, h = _fps_de(base)
-            temporal = tempfile.mkdtemp(prefix="componer_velo_")
-            velo_ruta = velo_png(os.path.join(temporal, "velo.png"),
-                                 w or 1080, h or 1920, fuerza)
-            if velo_ruta is None:
-                avisos.append("Pillow no esta: se compone sin velo")
-
-    # la mascara del marco: un rectangulo de esquinas redondeadas (blanco)
-    mx = my = mw = mh = 0
-    mascara = None
-    if marco:
-        mx, my, mw, mh = (int(v) for v in marco)
-        radio = int(min(mw, mh) * 0.031)          # las esquinas del marco
-        if temporal is None:
-            temporal = tempfile.mkdtemp(prefix="componer_marco_")
-        mascara = marco_mascara(os.path.join(temporal, "marco.png"), mw, mh, radio)
-        if mascara is None:
-            avisos.append("Pillow no esta: el clip va SIN esquinas redondeadas")
-            mascara = None
-
-    for a in avisos:
-        info(f"AVISO: {a}")
-
-    # ---- las entradas, con su indice CONOCIDO -----------------------------
-    # 0=base, 1=capa, y despues las imagenes de apoyo y el audio. El indice
-    # se lleva la cuenta: antes se escribia a mano y un dia el audio quedo
-    # descolocado (el "-map 2:a" apuntaba a la mascara).
-    # el VP9 (.webm) solo entrega su alfa si se le FUERZA el decoder: el
-    # nativo lo descarta y la capa llega opaca (medido: el clip de debajo
-    # salia tapado por un rectangulo negro, y el aviso decia que la capa no
-    # tenia alfa cuando si la tenia).
-    _dec_capa = ["-c:v", "libvpx-vp9"] if capa.lower().endswith(".webm") else []
-    entradas = ["-i", base, *_dec_capa, "-i", capa]
-    n_entradas = 2
-    i_velo = i_mascara = None
-    if velo_ruta:
-        i_velo = n_entradas
-        entradas += ["-i", velo_ruta]
-        n_entradas += 1
-    if mascara:
-        i_mascara = n_entradas
-        entradas += ["-i", mascara]
-        n_entradas += 1
-
-    if marco:
-        # EL CLIP ENMARCADO. El lienzo es el del KIT (1080x1920) y el clip
-        # entra en una caja dentro de el; la capa de tipografia va sobre ese
-        # lienzo (si no mide eso, se escala: la mascara del desenfoque se
-        # recorta a la caja y una capa de otro tamaño no se puede recortar).
-        #
-        # El orden importa:
-        #   1. la capa va al lienzo;
-        #   2. el video se recorta al tamaño de la caja;
-        #   3. la mascara de la LETRA se recorta a la caja, para que el
-        #      desenfoque de profundidad solo afecte al video (y no a la
-        #      esquina, donde el desenfoque del negro se comeria el borde);
-        #   4. el velo se escala a la caja: el velo pertenece a la IMAGEN,
-        #      no al lienzo (puesto sobre el lienzo ennegrece el negro);
-        #   5. `alphamerge` mete la mascara de esquinas: el clip sale con las
-        #      esquinas redondeadas y el resto del lienzo queda en negro.
-        fc = (f"[1:v]scale={W}:{H}[ov0];"
-              "[ov0]split=2[ov][ovs];"
-              "[ovs]format=rgba,alphaextract,format=gray[al];"
-              f"[al]boxblur=luma_radius={RADIO_MASCARA}:luma_power=2[ab];"
-              + cadena_mascara() +
-              f"[mk]crop={mw}:{mh}:{mx}:{my}[mkc];"
-              f"[0:v]scale={mw}:{mh}:force_original_aspect_ratio=increase,"
-              f"crop={mw}:{mh}[rec];"
-              "[rec]split=2[shc][fbc];"
-              f"[fbc]boxblur=luma_radius={RADIO_FONDO}:luma_power=2,"
-              "eq=saturation=0.40:brightness=-0.20:contrast=0.9[blc];"
-              "[shc][blc][mkc]maskedmerge[clip];")
-        if i_velo is not None:
-            fc += f"[{i_velo}:v]scale={mw}:{mh}[vl];"
-            fc += "[clip][vl]overlay=0:0:format=auto[clipv];"
-            base_clip = "clipv"
-        else:
-            base_clip = "clip"
-        if i_mascara is not None:
-            fc += (f"[{base_clip}][{i_mascara}:v]alphamerge[recortado];"
-                   f"color=c=black:s={W}x{H}:r={fps}:d=1[negro];"
-                   f"[negro][recortado]overlay={mx}:{my}:format=auto[campo];")
-        else:
-            fc += (f"color=c=black:s={W}x{H}:r={fps}:d=1[negro];"
-                   f"[negro][{base_clip}]overlay={mx}:{my}:format=auto[campo];")
-        fc += "[campo][ov]overlay=0:0:format=auto[ov2];"
-        fc += "[ov2]format=yuv420p[v]"
-    else:
-        # A SANGRE: el video ocupa el cuadro y la tipografia va encima.
-        fc = ("[0:v]split=2[sh][fb];"
-              f"[fb]boxblur=luma_radius={RADIO_FONDO}:luma_power=2,"
-              "eq=saturation=0.40:brightness=-0.20:contrast=0.9[bl];"
-              "[1:v]split=2[ov][ovs];"
-              "[ovs]format=rgba,alphaextract,format=gray[al];"
-              f"[al]boxblur=luma_radius={RADIO_MASCARA}:luma_power=2[ab];"
-              + cadena_mascara() +
-              "[sh][bl][mk]maskedmerge[mm];"
-              "[mm][ov]overlay=0:0:format=auto[ov2]")
-        if i_velo is not None:
-            fc += f";[ov2][{i_velo}:v]overlay=0:0:format=auto,format=yuv420p[v]"
-        else:
-            fc += ";[ov2]format=yuv420p[v]"
-
-    mapa = ["-map", "[v]"]
-    if audio:
-        i_audio = n_entradas
-        entradas += ["-i", audio]
-        mapa += ["-map", f"{i_audio}:a"]
-    else:
-        mapa += ["-an"]
-
-    cmd = ffmpeg_base() + entradas + ["-filter_complex", fc] + mapa
-    if duracion:
-        cmd += ["-t", f"{duracion:.3f}"]
-    cmd += ["-r", str(fps)] + x264_args(crf=crf, preset=preset)
-    cmd += ["-profile:v", "high", "-level", "4.1"]
-    if audio:
-        # el audio entra al SPEC de la plataforma (48 kHz, 192 kbps). Sin
-        # esto la pieza sale con la tasa de la fuente (medido: 44.100 Hz)
-        # y la puerta de entrega la rechaza en `delivery:reels`. La receta
-        # que esta herramienta reemplaza lo:"-ar 48000" a mano.
-        cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-    cmd += [salida]
-
     try:
+        if velo not in (None, "0", 0, 0.0, "no"):
+            fuerza = None
+            if velo == "auto":
+                fuerza = 1.0
+            elif isinstance(velo, (int, float)):
+                fuerza = float(velo)
+            elif isinstance(velo, str):
+                if os.path.isfile(velo):
+                    velo_ruta = velo
+                else:
+                    try:
+                        fuerza = float(velo)
+                    except ValueError:
+                        avisos.append(f"el velo {velo} no existe: se compone sin velo")
+            if fuerza is not None and fuerza > 0:
+                _, w, h = _fps_de(base)
+                temporal = tempfile.mkdtemp(prefix="componer_velo_")
+                velo_ruta = velo_png(os.path.join(temporal, "velo.png"),
+                                     w or 1080, h or 1920, fuerza)
+                if velo_ruta is None:
+                    avisos.append("Pillow no esta: se compone sin velo")
+
+        # la mascara del marco: un rectangulo de esquinas redondeadas (blanco)
+        mx = my = mw = mh = 0
+        mascara = None
+        if marco:
+            mx, my, mw, mh = (int(v) for v in marco)
+            radio = int(min(mw, mh) * 0.031)          # las esquinas del marco
+            if temporal is None:
+                temporal = tempfile.mkdtemp(prefix="componer_marco_")
+            mascara = marco_mascara(os.path.join(temporal, "marco.png"), mw, mh, radio)
+            if mascara is None:
+                avisos.append("Pillow no esta: el clip va SIN esquinas redondeadas")
+                mascara = None
+
+        for a in avisos:
+            info(f"AVISO: {a}")
+
+        # ---- las entradas, con su indice CONOCIDO -----------------------------
+        # 0=base, 1=capa, y despues las imagenes de apoyo y el audio. El indice
+        # se lleva la cuenta: antes se escribia a mano y un dia el audio quedo
+        # descolocado (el "-map 2:a" apuntaba a la mascara).
+        # el VP9 (.webm) solo entrega su alfa si se le FUERZA el decoder: el
+        # nativo lo descarta y la capa llega opaca (medido: el clip de debajo
+        # salia tapado por un rectangulo negro, y el aviso decia que la capa no
+        # tenia alfa cuando si la tenia).
+        from _comun import decoder_video_args
+        _dec_capa = decoder_video_args(capa)
+        entradas = ["-i", base, *_dec_capa, "-i", capa]
+        n_entradas = 2
+        i_velo = i_mascara = None
+        if velo_ruta:
+            i_velo = n_entradas
+            entradas += ["-i", velo_ruta]
+            n_entradas += 1
+        if mascara:
+            i_mascara = n_entradas
+            entradas += ["-i", mascara]
+            n_entradas += 1
+
+        if marco:
+            # EL CLIP ENMARCADO. El lienzo es el del KIT (1080x1920) y el clip
+            # entra en una caja dentro de el; la capa de tipografia va sobre ese
+            # lienzo (si no mide eso, se escala: la mascara del desenfoque se
+            # recorta a la caja y una capa de otro tamaño no se puede recortar).
+            #
+            # El orden importa:
+            #   1. la capa va al lienzo;
+            #   2. el video se recorta al tamaño de la caja;
+            #   3. la mascara de la LETRA se recorta a la caja, para que el
+            #      desenfoque de profundidad solo afecte al video (y no a la
+            #      esquina, donde el desenfoque del negro se comeria el borde);
+            #   4. el velo se escala a la caja: el velo pertenece a la IMAGEN,
+            #      no al lienzo (puesto sobre el lienzo ennegrece el negro);
+            #   5. `alphamerge` mete la mascara de esquinas: el clip sale con las
+            #      esquinas redondeadas y el resto del lienzo queda en negro.
+            fc = (f"[1:v]scale={W}:{H}[ov0];"
+                  "[ov0]split=2[ov][ovs];"
+                  "[ovs]format=rgba,alphaextract,format=gray[al];"
+                  f"[al]boxblur=luma_radius={RADIO_MASCARA}:luma_power=2[ab];"
+                  + cadena_mascara() +
+                  f"[mk]crop={mw}:{mh}:{mx}:{my}[mkc];"
+                  f"[0:v]scale={mw}:{mh}:force_original_aspect_ratio=increase,"
+                  f"crop={mw}:{mh}[rec];"
+                  "[rec]split=2[shc][fbc];"
+                  f"[fbc]boxblur=luma_radius={RADIO_FONDO}:luma_power=2,"
+                  "eq=saturation=0.40:brightness=-0.20:contrast=0.9[blc];"
+                  "[shc][blc][mkc]maskedmerge[clip];")
+            if i_velo is not None:
+                fc += f"[{i_velo}:v]scale={mw}:{mh}[vl];"
+                fc += "[clip][vl]overlay=0:0:format=auto[clipv];"
+                base_clip = "clipv"
+            else:
+                base_clip = "clip"
+            if i_mascara is not None:
+                fc += (f"[{base_clip}][{i_mascara}:v]alphamerge[recortado];"
+                       f"color=c=black:s={W}x{H}:r={fps}:d=1[negro];"
+                       f"[negro][recortado]overlay={mx}:{my}:format=auto[campo];")
+            else:
+                fc += (f"color=c=black:s={W}x{H}:r={fps}:d=1[negro];"
+                       f"[negro][{base_clip}]overlay={mx}:{my}:format=auto[campo];")
+            fc += "[campo][ov]overlay=0:0:format=auto[ov2];"
+            fc += "[ov2]format=yuv420p[v]"
+        else:
+            # A SANGRE: el video ocupa el cuadro y la tipografia va encima.
+            fc = ("[0:v]split=2[sh][fb];"
+                  f"[fb]boxblur=luma_radius={RADIO_FONDO}:luma_power=2,"
+                  "eq=saturation=0.40:brightness=-0.20:contrast=0.9[bl];"
+                  "[1:v]split=2[ov][ovs];"
+                  "[ovs]format=rgba,alphaextract,format=gray[al];"
+                  f"[al]boxblur=luma_radius={RADIO_MASCARA}:luma_power=2[ab];"
+                  + cadena_mascara() +
+                  "[sh][bl][mk]maskedmerge[mm];"
+                  "[mm][ov]overlay=0:0:format=auto[ov2]")
+            if i_velo is not None:
+                fc += f";[ov2][{i_velo}:v]overlay=0:0:format=auto,format=yuv420p[v]"
+            else:
+                fc += ";[ov2]format=yuv420p[v]"
+
+        mapa = ["-map", "[v]"]
+        if audio:
+            i_audio = n_entradas
+            entradas += ["-i", audio]
+            mapa += ["-map", f"{i_audio}:a"]
+        else:
+            mapa += ["-an"]
+
+        cmd = ffmpeg_base() + entradas + ["-filter_complex", fc] + mapa
+        if duracion:
+            cmd += ["-t", f"{duracion:.3f}"]
+        cmd += ["-r", str(fps)] + x264_args(crf=crf, preset=preset)
+        cmd += ["-profile:v", "high", "-level", "4.1"]
+        if audio:
+            # el audio entra al SPEC de la plataforma (48 kHz, 192 kbps). Sin
+            # esto la pieza sale con la tasa de la fuente (medido: 44.100 Hz)
+            # y la puerta de entrega la rechaza en `delivery:reels`. La receta
+            # que esta herramienta reemplaza lo:"-ar 48000" a mano.
+            cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+        cmd += [salida]
         run(cmd)
     finally:
         # el velo generado y la mascara son de trabajo: no se quedan junto a la pieza
@@ -433,10 +441,6 @@ def main():
     avisos, cmd = componer(args.base, args.capa, args.output, audio=args.audio,
                            velo=args.velo, fps=args.fps, duracion=args.duracion,
                            crf=args.crf, preset=args.preset, marco=marco)
-    for a in avisos:
-        info(f"AVISO: {a}")
-    if not os.path.isfile(args.output):
-        die("la composicion no produjo el fichero")
     ver = verify_output(args.output)
     emit(args.output, avisos=avisos, verificacion=ver)
 

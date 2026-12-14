@@ -18,25 +18,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, aac_args, default_output, die,
-                    emit, ffmpeg_base, info, probe, run, video_args)
+from _comun import (add_common, apply_common, aac_args, atempo_chain, default_output, die,
+                    emit, ffmpeg_base, info, probe, run, verify_output, video_args)
 
 MAX_SPEED = 20.0
 MIN_SPEED = 0.05
-
-
-def atempo_chain(factor):
-    """atempo acepta 0.5..100 por instancia; encadena para factores fuera de ese rango."""
-    parts = []
-    remaining = factor
-    while remaining < 0.5:
-        parts.append("atempo=0.5")
-        remaining /= 0.5
-    while remaining > 100.0:
-        parts.append("atempo=100.0")
-        remaining /= 100.0
-    parts.append(f"atempo={remaining:.6f}")
-    return ",".join(parts)
 
 
 def parse_segment(raw):
@@ -87,13 +73,12 @@ def main():
     has_audio = bool(meta.get("audio"))
     output = args.output or default_output(args.input, "ramp")
 
-    vparts, aparts, labels = [], [], []
+    vparts, aparts = [], []
     for i, (start, end, factor) in enumerate(segments):
         vlabel, alabel = f"v{i}", f"a{i}"
         end_expr = f"{end:.3f}" if i < len(segments) - 1 else None
         trim = f"trim=start={start:.3f}" + (f":end={end_expr}" if end_expr else "")
         vparts.append(f"[0:v]{trim},setpts=(PTS-STARTPTS)/{factor:.6f}[{vlabel}]")
-        labels.append(f"[{vlabel}]")
         if has_audio:
             atrim = f"atrim=start={start:.3f}" + (f":end={end_expr}" if end_expr else "")
             aparts.append(f"[0:a]{atrim},asetpts=PTS-STARTPTS,{atempo_chain(factor)}[{alabel}]")
@@ -114,9 +99,9 @@ def main():
     cmd.append(output)
     run(cmd)
 
-    result = probe(output, role="output")
-    v = result["video"]
-    info(f"escribi {output} ({result['duration']:.3f}s, {v['width']}x{v['height']}, "
+    result = verify_output(output)
+    v = (result or {}).get("video") or {}
+    info(f"escribi {output} ({(result.get('duration') or 0.0):.3f}s, {v.get('width', '?')}x{v.get('height', '?')}, "
          f"{len(segments)} segmentos de velocidad)")
     if args.json:
         emit(output)

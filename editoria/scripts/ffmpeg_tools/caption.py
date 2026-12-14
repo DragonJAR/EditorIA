@@ -53,7 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _comun import (STATE, color_hex, load_brand, video_args, add_common, apply_common, emit,
                     aac_args, cfr_args, default_output, die, escape_filter_path, ffmpeg_base,
                     info, leer_palabras, MissingFpsError, parse_time, parse_srt, probe, require_tool, run,
-                    transcribir_medio, write_srt, acento_efectivo)
+                    transcribir_medio, verify_output, write_srt, acento_efectivo)
 
 ALIGN = {"bottom": 2, "top": 8, "center": 5, "bottom-left": 1, "bottom-right": 3,
          "top-left": 7, "top-right": 9}
@@ -395,7 +395,7 @@ def _fit_cue_size(text, base_size, min_size, max_lines, avail_w, font_file):
     """
     plain = re.sub(r"\{[^}]*\}", "", text).replace("\\N", "\n")
     size = base_size
-    suelo = PISO_FIT_ABSOLUTO
+    suelo = min(PISO_FIT_ABSOLUTO, max(12, int(min_size))) if min_size else PISO_FIT_ABSOLUTO
     while size > suelo:
         font = _cargar_fuente_medida(font_file, size)
         # líneas REALES (las mismas que fijará _partir_fijo), no ancho/área
@@ -422,7 +422,7 @@ def write_ass(cues, path, args, play_w, play_h, video=None):
     """Escribe un ASS estilizado con animacion opcional y resaltado palabra por palabra."""
 
     def t(sec):
-        cs = int(round(sec * 100))
+        cs = int(round(max(0.0, sec) * 100))
         h, rem = divmod(cs, 360000)
         m, rem = divmod(rem, 6000)
         s_, cs = divmod(rem, 100)
@@ -457,8 +457,8 @@ def write_ass(cues, path, args, play_w, play_h, video=None):
                 font_file = None
         if not font_file:
             try:
-                from _plataforma import resolver_fuente
-                font_file = resolver_fuente(args.font)
+                from _comun import _import_plataforma
+                font_file = _import_plataforma().resolver_fuente(args.font)
             except Exception:
                 font_file = None
     avail_w = max(50, play_w - 2 * margin_lat)
@@ -693,7 +693,8 @@ def main():
     # escenas de render_plan), no la de sistema: un subtítulo en DejaVu sobre
     # un video en Montserrat se ve pegado encima
     # (assets/fonts/Montserrat-Bold.ttf: instancia estática; libass no lee el eje wght)
-    from _plataforma import FUENTES_SKILL
+    from _comun import _import_plataforma
+    FUENTES_SKILL = _import_plataforma().FUENTES_SKILL
     if not args.font and not args.brand and (FUENTES_SKILL / "Montserrat-Bold.ttf").exists():
         args.font, args.fonts_dir = "Montserrat", args.fonts_dir or str(FUENTES_SKILL)
     args.font = args.font or brand.get("font") or "DejaVu Sans"
@@ -781,7 +782,7 @@ def main():
     output = args.output or default_output(args.input, "captioned")
 
     if args.mode == "mux":
-        if not srt_path or (not os.path.exists(srt_path) and not (STATE.dry_run and args.text)):
+        if not srt_path or (not os.path.exists(srt_path) and not (STATE.dry_run and (args.text or args.palabras))):
             die(f"archivo SRT no encontrado: {srt_path}")
         codec = mux_subtitle_codec(output)
         existing_subs = meta.get("subtitle_streams") or 0
@@ -800,8 +801,8 @@ def main():
             cmd += [f"-metadata:s:s:{existing_subs}", f"language={args.language}"]
         cmd += [output]
         run(cmd)
-        result = probe(output, role="output")
-        info(f"escribi {output} ({result.get('duration'):.3f}s, mux, codec {codec})")
+        result = verify_output(output)
+        info(f"escribi {output} ({(result.get('duration') or 0.0):.3f}s, mux, codec {codec})")
         if args.json:
             emit(output)
         else:
@@ -821,19 +822,20 @@ def main():
         w, h = meta["video"]["width"], meta["video"]["height"]
         if meta["video"].get("rotation") in (90, -90, 270, -270):
             w, h = h, w
-        fit_n = write_ass(cues_for_ass, ass_path, args, w, h,
-                          video=args.input if meta.get("audio") else None) or 0
-        info(f"escribi {ass_path} ({len(cues_for_ass)} cues, animate={args.animate}, karaoke={args.karaoke})")
+        if not STATE.dry_run:
+            fit_n = write_ass(cues_for_ass, ass_path, args, w, h,
+                              video=args.input if meta.get("audio") else None) or 0
+            info(f"escribi {ass_path} ({len(cues_for_ass)} cues, animate={args.animate}, karaoke={args.karaoke})")
         args.ass = ass_path
 
     if args.ass:
-        if not os.path.exists(args.ass):
+        if not os.path.exists(args.ass) and not STATE.dry_run:
             die(f"archivo ASS no encontrado: {args.ass}")
         vf = f"ass={escape_filter_path(args.ass)}"
         if args.fonts_dir:
             vf += f":fontsdir={escape_filter_path(args.fonts_dir)}"
     else:
-        if not srt_path or (not os.path.exists(srt_path) and not (STATE.dry_run and args.text)):
+        if not srt_path or (not os.path.exists(srt_path) and not (STATE.dry_run and (args.text or args.palabras))):
             die(f"archivo SRT no encontrado: {srt_path}")
         style = [
             f"FontName={args.font}",
@@ -859,8 +861,8 @@ def main():
     cmd += ["-vf", vf] + video_args(meta, args.crf, args.preset) + cfr_args(meta)
     cmd += (aac_args() if meta.get("audio") else ["-an"]) + [output]
     run(cmd)
-    result = probe(output, role="output")
-    info(f"escribi {output} ({result.get('duration'):.3f}s)")
+    result = verify_output(output)
+    info(f"escribi {output} ({(result.get('duration') or 0.0):.3f}s)")
     if args.json:
         emit(output, cues_encogidos=fit_n)
     else:

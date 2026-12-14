@@ -156,7 +156,7 @@ def receta(fx, start=None, end=None, video="entrada.mp4", datos=None):
     e = _por_id(datos)[eid]
     look = None
     for L in datos.get("looks_nombrados", []):
-        if (fx or "").strip().lower() == L["id"]:
+        if (fx or "").strip().lower().replace("_", "-") == L["id"]:
             look = L
             eid = L["de"]
             e = _por_id(datos)[eid]

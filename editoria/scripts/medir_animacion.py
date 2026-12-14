@@ -853,14 +853,18 @@ def frames_de_video(ruta, fps=None):
     from _comun import probe
     meta = probe(ruta)
     v = meta["video"]
-    fps = fps or round(meta.get("fps") or v.get("fps") or 30)
+    fps = max(1, int(fps or round(meta.get("fps") or v.get("fps") or 30)))
     w, h = v["width"], v["height"]
     k_ = LADO / min(w, h)
-    aw, ah = int(w * k_) // 2 * 2, int(h * k_) // 2 * 2
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-vf",
-                          f"fps={fps},scale={aw}:{ah},format=gray", "-f", "rawvideo", "-"],
-                         capture_output=True).stdout
-    F = np.frombuffer(raw, np.uint8).reshape(-1, ah, aw).astype(np.float32)
+    aw, ah = max(2, int(w * k_) // 2 * 2), max(2, int(h * k_) // 2 * 2)
+    proc = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-vf",
+                           f"fps={fps},scale={aw}:{ah},format=gray", "-f", "rawvideo", "-"],
+                          capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg fallo decodificando {ruta}: {(proc.stderr or b'').decode('utf-8', 'replace')[:300]}")
+    raw = proc.stdout
+    n_f = len(raw) // (aw * ah)
+    F = np.frombuffer(raw[:n_f * aw * ah], np.uint8).reshape(n_f, ah, aw).astype(np.float32)
     return F, len(F) / fps, fps
 
 
@@ -1035,7 +1039,8 @@ def _juntar_composicion(res, plan, fmts):
     lo mide `--video`."""
     out = []
     for f in fmts:
-        rs = [r for r in res if r["formato"] == f]
+        rs = sorted((r for r in res if r["formato"] == f),
+                    key=lambda r: (r.get("ventana") or (0.0, 0.0), r.get("escena", "")))
         if not rs:
             continue
         base = dict(min(rs, key=lambda r: r.get("nota", 100) if "nota" in r else 0))
@@ -1049,6 +1054,11 @@ def _juntar_composicion(res, plan, fmts):
                 k = (d["escena"], d["texto"])
                 vistos[k] = min(vistos.get(k, d), d, key=lambda x: x["letra_px"])
         base["letra_por_escena"] = sorted(vistos.values(), key=lambda d: d["letra_px"])
+        # gancho_px determinista: mayor tamaño de letra del primer plano (escena 1:*)
+        # entre TODAS las ventanas (antes heredaba rs[0] de imap_unordered -> carrera)
+        ganchos_r = [r["gancho_px"] for r in rs if r.get("gancho_px")]
+        ganchos_e1 = [d["letra_px"] for d in base["letra_por_escena"] if str(d.get("escena", "")).startswith("1:")]
+        base["gancho_px"] = max(ganchos_r + ganchos_e1) if (ganchos_r or ganchos_e1) else 0
         base.update(_asentar_composicion(rs, plan.get("escenas")))
         R = _W["R"]
         ctx = _ctx(f)
@@ -1210,6 +1220,8 @@ def main():
                 print(f"  LECTURA {r['formato']} escena {d['escena']}: «{d['texto']}» "
                       f"aguanta {d['sosten']} s y necesita {d['minimo']} s "
                       f"— alarga su escena o acorta el texto (ritmo.md)")
+        if not res:
+            sys.exit("ERROR: no se midio ninguna escena (revisa --solo)")
         global_ = round(float(np.mean([r["nota"] for r in res])), 2)
         minima = min(res, key=lambda r: r["nota"])
         if a.plan and plan.get("musica"):   # edición al ritmo: tiempos reales del plan vs la rejilla

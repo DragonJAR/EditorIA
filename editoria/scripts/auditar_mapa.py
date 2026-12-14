@@ -243,7 +243,7 @@ REGLAS_UNICAS = [
     # en prosa (la del indice y la del SKILL.md) tienen que decir el mismo
     # numero, o quien las lee cuenta mal. Mismo motivo que las demas reglas:
     # si el numero cambia, la prosa se queda con el viejo y nadie lo dice.
-    {"nombre": "numero de referencias", "tipo": "exacto", "valor": 72,
+    {"nombre": "numero de referencias", "tipo": "exacto", "valor": 76,
      "patron": r"index of this skill: (\d+) references|contra las (\d+) referencias"},
 ]
 
@@ -417,7 +417,7 @@ def _chequear_conteos(problemas):
     # herramienta y vuelve a fallar" no tendria salida.
     n_suites = len(_suites_publicadas())
     n_archivos = _n_publicados("scripts/_tests", lambda p: p.endswith(".py")
-                                and p != "__init__.py")
+                                and os.path.basename(p) != "__init__.py")
     for declarado, real, que in ((int(m.group(1)), n_refs, "referencias"),
                                  (int(m.group(2)), n_scripts, "scripts"),
                                  (int(m.group(3)), n_fft, "herramientas de ffmpeg"),

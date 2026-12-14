@@ -71,6 +71,8 @@ def main():
     if not os.path.isfile(args.input):
         die(f"no existe la imagen: {args.input}")
     palabras = args.texto.split()
+    if not palabras:
+        die("el texto no puede estar vacio", kind="input")
     if len(palabras) > 4:
         die(f"el texto tiene {len(palabras)} palabras; el maximo es 4 "
             f"(ver references/thumbnails.md): {args.texto!r}")
@@ -105,7 +107,7 @@ def main():
             f = 0.55
         overlay.putpixel((0, y), int(110 * f))
     sombra = Image.new("RGB", (W, H), NEGRO)
-    img = Image.composite(img, Image.blend(img, sombra, 0.5), overlay.resize((W, H)))
+    img = Image.composite(Image.blend(img, sombra, 0.5), img, overlay.resize((W, H)))
 
     d = ImageDraw.Draw(img)
     # tamaño de fuente: que el texto ocupe ~85% del ancho

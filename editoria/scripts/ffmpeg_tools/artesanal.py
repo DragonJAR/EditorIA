@@ -37,11 +37,13 @@ def generar_papel(w, h, destino):
     return destino
 
 
-def filtro_artesanal(grano, opacidad_papel, parpadeo, vineta, con_papel):
+def filtro_artesanal(grano, opacidad_papel, parpadeo, vineta, con_papel, vw=None, vh=None):
     if con_papel:
-        # la textura ya viene al tamaño exacto del video (segundo input)
+        # escala/recorta la textura si viene con tamano distinto al video
+        escala_tx = (f"scale={vw}:{vh}:force_original_aspect_ratio=increase,crop={vw}:{vh},"
+                     if vw and vh else "")
         inicio = (f"[0:v]noise=alls={grano}:allf=t,format=rgba[bg];"
-                  f"[1:v]format=rgba[tx];"
+                  f"[1:v]{escala_tx}format=rgba[tx];"
                   f"[bg][tx]blend=all_mode=overlay:all_opacity={opacidad_papel:.2f}")
     else:
         inicio = f"[0:v]noise=alls={grano}:allf=t,format=rgba"
@@ -89,41 +91,49 @@ def main():
     meta = probe(args.input)
     if not meta.get("video"):
         die("el input no tiene stream de video")
-    vw, vh = meta["video"].get("width", 1080), meta["video"].get("height", 1920)
+    vw = meta["video"].get("width") or 1080
+    vh = meta["video"].get("height") or 1920
+    fps_v = meta["video"].get("fps") or 30
 
     papel_path = None
     papel_tmp = None
-    if not args.sin_papel:
-        if args.papel:
-            if not os.path.isfile(args.papel):
-                die(f"no existe la textura: {args.papel}")
-            papel_path = args.papel
-        else:
-            papel_tmp = os.path.join(dir_temp(), "editoria_papel.png")
-            generar_papel(vw, vh, papel_tmp)
-            papel_path = papel_tmp
+    try:
+        if not args.sin_papel:
+            if args.papel:
+                if not os.path.isfile(args.papel):
+                    die(f"no existe la textura: {args.papel}")
+                papel_path = args.papel
+            else:
+                papel_tmp = os.path.join(dir_temp(), f"editoria_papel_{os.getpid()}.png")
+                generar_papel(vw, vh, papel_tmp)
+                papel_path = papel_tmp
 
-    output = args.output or default_output(args.input, "_artesanal")
-    dur = meta.get("duration") or 0
-    cmd = ffmpeg_base() + ["-i", args.input]
-    if papel_path:
-        # la textura como imagen fija: -t la capa a la duración del video
-        # (evita el loop infinito del filtro movie)
-        cmd += ["-loop", "1", "-framerate", str(meta["video"].get("fps", 30)),
-                "-t", f"{dur:.3f}", "-i", papel_path]
-    fc = filtro_artesanal(args.grano, args.opacidad_papel,
-                          0 if args.sin_parpadeo else args.parpadeo,
-                          not args.sin_vineta, bool(papel_path))
-    cmd += ["-filter_complex", fc, "-map", "[v]"]
-    if meta.get("audio"):
-        cmd += ["-map", "0:a", "-c:a", "copy"]
-    else:
-        cmd += ["-an"]
-    cmd += video_args(meta, crf=args.crf) + [output]
-    run(cmd)
-    verify_output(output)
-    if papel_tmp and os.path.exists(papel_tmp):
-        os.remove(papel_tmp)
+        output = args.output or default_output(args.input, "artesanal")
+        dur = meta.get("duration") or 0
+        cmd = ffmpeg_base() + ["-i", args.input]
+        if papel_path:
+            # la textura como imagen fija: -t la capa a la duración del video
+            # (evita el loop infinito del filtro movie)
+            cmd += ["-loop", "1", "-framerate", str(fps_v)]
+            if dur > 0:
+                cmd += ["-t", f"{dur:.3f}"]
+            cmd += ["-i", papel_path]
+        fc = filtro_artesanal(args.grano, args.opacidad_papel,
+                              0 if args.sin_parpadeo else args.parpadeo,
+                              not args.sin_vineta, bool(papel_path), vw=vw, vh=vh)
+        cmd += ["-filter_complex", fc, "-map", "[v]"]
+        if meta.get("audio"):
+            cmd += ["-map", "0:a", "-c:a", "copy"]
+        else:
+            cmd += ["-an"]
+        if papel_path and dur <= 0:
+            cmd += ["-shortest"]
+        cmd += video_args(meta, crf=args.crf) + [output]
+        run(cmd)
+        verify_output(output)
+    finally:
+        if papel_tmp and os.path.exists(papel_tmp):
+            os.remove(papel_tmp)
     info(f"OK {output} (acabado artesanal: grano {args.grano})")
     emit(output, grano=args.grano)
 

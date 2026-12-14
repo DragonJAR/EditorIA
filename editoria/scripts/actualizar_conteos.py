@@ -74,7 +74,7 @@ def cuentas():
     fft = AM._n_publicados("scripts/ffmpeg_tools", lambda p: p.endswith(".py"))
     suites = len(AM._suites_publicadas())
     archivos = AM._n_publicados("scripts/_tests", lambda p: p.endswith(".py")
-                                 and p != "__init__.py")
+                                 and os.path.basename(p) != "__init__.py")
     return refs, root, fft, suites, archivos, escenas
 
 

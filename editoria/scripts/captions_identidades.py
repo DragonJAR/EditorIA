@@ -85,7 +85,7 @@ def receta(cid, video="entrada.mp4", datos=None):
         ruta = (fila.get("ruta") or "").replace("VIDEO", video)
         lineas.append(ruta)
         lineas.append(
-            "# luego: python scripts/ffmpeg_tools/loudness.py con_sub.mp4 "
+            "# luego: python3 scripts/ffmpeg_tools/loudness.py con_sub.mp4 "
             "-o final.mp4 -I -14 --tp -1.5"
         )
         return "\n".join(lineas)
@@ -112,9 +112,9 @@ def receta(cid, video="entrada.mp4", datos=None):
     lineas.extend([
         "npx hyperframes check --json && npx hyperframes render",
         "# Cierre EditorIA (obligatorio):",
-        "python scripts/ffmpeg_tools/loudness.py out.mp4 -o final.mp4 -I -14 --tp -1.5",
-        "python scripts/qa_entrega.py final.mp4",
-        "python scripts/puntuar.py final.mp4 --ejes \"1=4,2=4,4=4,5=4,7=4\"",
+        "python3 scripts/ffmpeg_tools/loudness.py out.mp4 -o final.mp4 -I -14 --tp -1.5",
+        "python3 scripts/qa_entrega.py final.mp4",
+        "python3 scripts/puntuar.py final.mp4 --ejes \"1=4,2=4,4=4,5=4,7=4\"",
     ])
     return "\n".join(lineas)
 

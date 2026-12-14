@@ -103,7 +103,7 @@ def _puertas_vivas():
     la vez se pisan.
     """
     try:
-        r = subprocess.run(["ps", "-o", "pid=,comm=,args="],
+        r = subprocess.run(["ps", "-eo", "pid=,comm=,args="],
                            capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -268,6 +268,13 @@ def cerrar(tip=None, raiz=None, log_dir=None, puerta=None, entorno=None, copia=N
     rc, sucio, _err = _git(raiz, "status", "--porcelain")
     arbol_sucio = bool(sucio.strip())
 
+    vivo = _puertas_vivas()
+    if vivo:
+        return {"cerrado": False, "motivo": f"ya hay una puerta corriendo (PIDs "
+                                           f"{', '.join(str(p) for p in vivo)}): "
+                                           f"no se mide en paralelo",
+                "tip": sha, "mediciones": {}}
+
     if log_dir is None:
         log_dir = os.path.join(raiz, ".val", f"{sha}_{os.getpid()}")
     os.makedirs(log_dir, exist_ok=True)
@@ -277,13 +284,6 @@ def cerrar(tip=None, raiz=None, log_dir=None, puerta=None, entorno=None, copia=N
     log_puerta = os.path.join(log_dir, "repo.txt")
     log_entorno = os.path.join(log_dir, "entorno.txt")
     log_copia = os.path.join(log_dir, "copia.txt")
-
-    vivo = _puertas_vivas()
-    if vivo:
-        return {"cerrado": False, "motivo": f"ya hay una puerta corriendo (PIDs "
-                                           f"{', '.join(str(p) for p in vivo)}): "
-                                           f"no se mide en paralelo",
-                "tip": sha, "mediciones": {}}
 
     mediciones = {}
     try:

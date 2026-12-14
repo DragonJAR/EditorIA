@@ -96,6 +96,19 @@ def colores_de(valor):
     if valor=="serie": return [tuple(c) for c in SERIE[:4]]
     return [hex_a_rgb(c) if isinstance(c,str) else tuple(c) for c in valor]
 
+def _color_de(val, defecto=None):
+    """Normaliza un color de escena (hex '#RRGGBB', tupla/lista RGB[A] o None) a RGB(A)."""
+    if val is None:
+        return ACENTO if defecto is None else defecto
+    if isinstance(val, str):
+        v = val.strip()
+        if not v:
+            return ACENTO if defecto is None else defecto
+        return hex_a_rgb(v)
+    if isinstance(val, (list, tuple)) and len(val) >= 3:
+        return tuple(int(c) for c in val[:4])
+    return ACENTO if defecto is None else defecto
+
 from _comun import TIPOS_MOTOR   # las familias del motor: UNA lista para todo el kit
 FJ=resolver_fuente(TIPOS_MOTOR["titulares"], generica="sans-bold")
 FJI=None   # display en itálica: la trae el pack si la declara ("titulares_itálica")
@@ -426,7 +439,7 @@ def _texto_opaco(d,xy,txt,fnt,fill,anchor,**kw):
     anchor=anchor or "la"; x,y=xy
     x-={"l":0,"m":largo_texto(txt,fnt)/2,"r":largo_texto(txt,fnt)}.get(anchor[0],0)
     y+=_linea_base(txt,fnt,anchor[1])
-    tmp=_medidor(); bordes=[0]+cortes+[len(txt)]
+    bordes=[0]+cortes+[len(txt)]
     for a,b in zip(bordes,bordes[1:]):
         if a<b:
             d.text((x+largo_texto(txt[:a],fnt)-_aprieta(txt,a,fnt),y),txt[a:b],font=fnt,fill=fill,anchor="ls")
@@ -745,6 +758,19 @@ TRANSICIONES_TIPOS = {
     "iris":     "la escena nueva abre en círculo desde el centro (o transicionX/Y)",
     "mancha":   "una mancha de color barre el cuadro y descubre la escena nueva",
 }
+# Entrantes donde el corte seco suele saltar luminancia (captura/clara, vacío→
+# contenido, o dens→clara). Demos/muestras/catálogo prefieren dissolve aquí
+# (`transicion_demo` / `aplicar_transiciones_demo`; animacion.md §7).
+ENTRADA_ANTI_FLASH = frozenset({
+    "callout", "camino", "demo", "kenburns", "hero", "oferta",
+    "confetti", "final", "remate", "orbOpen", "apertura", "quote",
+})
+# Saliente que llena el cuadro (foto, hero, confeti, captura, orbe, camino).
+# Un corte seco hacia una clara (stats, bars, frase, lista, cartel…) salta
+# luminancia aunque la entrante no esté en ENTRADA_ANTI_FLASH.
+SALIENTE_DENSA = frozenset({
+    "kenburns", "confetti", "hero", "demo", "orbOpen", "camino",
+})
 SOLAPE=0.32      # s que la salida se superpone con la entrada de la siguiente
 SOLAPE_DISSOLVE=0.40   # s del fundido cruzado (transicion "dissolve")
 SOLAPE_PRE=0.0   # s de fundido de salida ANTES del corte (0: sale desde el corte)
@@ -779,9 +805,43 @@ def instante_saliente(e,t):
 def sale_por_mascara(escenas,i,manchas_ok):
     """¿La escena i sale por una transición de máscara de la siguiente?"""
     if i+1>=len(escenas): return False
-    # el iris entra siempre por su rama de `componer` (como allí)
     tr=escenas[i+1].get("transicion")
-    return tr=="dissolve" or tr=="iris" or (i+1) in manchas_ok
+    return tr=="dissolve" or (i+1) in manchas_ok
+
+def _tipo_escena(e):
+    """Id de escena desde str o dict (no confundir con `_tipo_de` del esquema)."""
+    return e if isinstance(e, str) else (e or {}).get("tipo")
+
+def transicion_demo(entrante, saliente=None):
+    """Transición recomendada al encadenar demos / muestras / catálogo.
+
+    Prefer `dissolve` si la entrante está en ENTRADA_ANTI_FLASH, o si la
+    saliente es densa (`SALIENTE_DENSA`) y la entrante es una clara (dens→clara).
+    No pisa un `transicion` ya declarado.
+    """
+    et = _tipo_escena(entrante)
+    if et in ENTRADA_ANTI_FLASH:
+        return "dissolve"
+    st = _tipo_escena(saliente)
+    if st in SALIENTE_DENSA and et and et not in SALIENTE_DENSA:
+        return "dissolve"
+    return None
+
+def aplicar_transiciones_demo(escenas):
+    """Copia de la lista con `transicion: dissolve` donde conviene (DRY).
+
+    Solo rellena si la entrante no trae `transicion`. Para galería, planes de
+    evidencia y cualquier demo que concatene muestras del catálogo.
+    """
+    out = []
+    for i, e in enumerate(escenas or []):
+        e2 = dict(e)
+        if i > 0 and "transicion" not in e2:
+            tr = transicion_demo(e2, escenas[i - 1])
+            if tr:
+                e2["transicion"] = tr
+        out.append(e2)
+    return out
 
 def titular(ctx,layer,t,lineas,ats,tam=120,cy=None,word_gap=36,line_gap=1.18,maxw=None):
     """Titular cinético: cada palabra entra con resorte en su `at`, con escala
@@ -802,11 +862,13 @@ def titular(ctx,layer,t,lineas,ats,tam=120,cy=None,word_gap=36,line_gap=1.18,max
         ws=palabras(ln); gap=ctx.tmp.textlength(" ",font=fnt)+word_gap*0.4
         # las cajas suman un poco de padding horizontal al medir
         extra=0.0
-        for w_, kind in ws:
+        for _w, kind in ws:
             if kind in ("roja", "blanca"):
                 extra += fnt.size * 0.32
         return (sum(largo_texto(w_,fnt) for w_,_ in ws)
                 + gap*max(0,len(ws)-1) + extra)
+    if not lineas:
+        return tam
     while tam>40:
         fnt=ctx.fT(tam,800)
         if max(ancho(ln,fnt) for ln in lineas)<=maxw: break
@@ -836,7 +898,7 @@ def titular(ctx,layer,t,lineas,ats,tam=120,cy=None,word_gap=36,line_gap=1.18,max
             pad = tam * 0.16 if kind in ("roja", "blanca") else 0.0
             if kind:
                 ctx.enfasis.append((x+ww/2, y+tam*0.62, ww))
-            at=ats[wi] if wi < len(ats) else ats[-1]+2*STAGGER*(wi-len(ats)+1); wi+=1   # palabras de más: siguen la cadencia
+            at=ats[wi] if wi < len(ats) else (ats[-1] if ats else 0)+2*STAGGER*(wi-len(ats)+1); wi+=1   # palabras de más: siguen la cadencia
             k=entra(t, at, "titular")
             if k>0:
                 sc=1+0.16*(1-k)
@@ -1185,6 +1247,8 @@ def tarjeta_cristal(ctx, img, x, y, w, h, radio=28, alpha=255, tinte=None, brill
     líneas RECTAS que ignoraban la esquina y paraban al 55 % del alto: ahora
     es el MISMO contorno redondeado, con una rampa que lo apaga hacia abajo y
     a la derecha, en su propia subcapa (`sobre_capa`: no perfora el cuerpo)."""
+    if w <= 0 or h <= 0:
+        return
     col_t = tinte or ACENTO
     base = tuple(int(PANEL[i] * 0.82 + col_t[i] * 0.18) for i in range(3))
     fill_a = int(min(242, 218 * alpha / 255))
@@ -1341,7 +1405,7 @@ def aplicar_globales(plan):
     BANDA_SUBS["fraccion"] = BANDA_SUBTITULOS if plan.get("subtitulos") else 0.0
     v = plan.get("numeros", "es")
     NUMEROS.update(LOCALES.get(v, LOCALES["es"]) if isinstance(v, str) else
-                   {k: str(v.get(k, NUMEROS[k])) for k in ("miles", "decimal")})
+                   {k: str(v.get(k, LOCALES["es"][k])) for k in ("miles", "decimal")})
     _preparar_camara(plan)
     _preparar_deplecion(plan)
     _preparar_cabecera(plan)
@@ -1478,7 +1542,7 @@ def _color_de_deplecion(valor):
         v=valor.strip().lower()
         if v in tokens:
             return tokens[v]
-        if v.startswith("#") or all(c in "0123456789abcdefABCDEF" for c in v.lstrip("#")):
+        if v and (v.startswith("#") or all(c in "0123456789abcdefABCDEF" for c in v.lstrip("#"))):
             from _comun import hex_a_rgb
             return hex_a_rgb(v)+(255,)
     return ACENTO
@@ -1935,6 +1999,8 @@ def cuadricula(x0, y0, ancho_total, alto_total, cols, n, alto_hueco=None):
     Con `alto_hueco` (el sitio que tiene la grilla desde y0), la grilla se
     centra en él y en 9:16 reparte lo que sobra entre filas (`reparto`): las
     tarjetas conservan su alto (`alto_total`), crece el aire entre ellas."""
+    if n <= 0 or cols <= 0:
+        return []
     filas = (n + cols - 1) // cols
     gap = 24
     w = (ancho_total - gap * (cols - 1)) // cols
@@ -2650,33 +2716,37 @@ def sc_apertura(ctx,e,t):
     layer=Image.new("RGBA",(W,H),(0,0,0,0))
     deco,d=grupo()   # el fondo de marca va en su capa: se apaga bajo el titular
     cambio=e["at"]["cambio"]
-    # fondo de entrada tras el titular (centrado con el titular: H*0.44)
+    # Centro óptico: 0.49 (antes 0.44) baja ~96 px el bloque; medido −88 px
+    # en validacion-espacial/revalidacion-errores.md.
+    cy_base = 0.49
     r=W*0.42*entra(t, e["from"], "lento")*(1-prog(t,cambio-0.15,cambio+0.35)*0.75)
     if r>4:
         # con isotipo en el pack, el fondo es la MARCA (crece y se encoge igual);
         # sin isotipo, el blob organico de cuatro lobulos de siempre
-        if not marca_fondo(ctx, deco, W/2, H*0.44, r, t, e["from"], 0.7):
+        if not marca_fondo(ctx, deco, W/2, H*cy_base, r, t, e["from"], 0.7):
             pts=[]
             for i in range(72):
                 a=i/72*math.pi*2+t*0.8
                 rr=r*(1+0.28*math.sin(a*4+t*2))
-                pts.append((W/2+rr*math.cos(a),H*0.44+rr*math.sin(a)))
+                pts.append((W/2+rr*math.cos(a),H*cy_base+rr*math.sin(a)))
             d.polygon(pts,fill=ACENTO+(58,))
     # micro-idle: el titular asentado respira (±5 px), nunca queda congelado
     if t < cambio:   # el primer titular se va (fundido + sube) en vez de desaparecer de golpe
         ks=prog(t,cambio-0.35,cambio)   # cúbica: arranca suave
-        cy=vy(0.44)+flota(t,e["at"]["p1"][-1]+0.5,5,0.45)-ks*30
+        p1=e["at"].get("p1") or []
+        cy=vy(cy_base)+flota(t,(p1[-1] if p1 else e["from"])+0.5,5,0.45)-ks*30
         sub,_=grupo()
-        titular(ctx,sub,t,e["texto1"],e["at"]["p1"],tam=150,cy=cy)
+        titular(ctx,sub,t,e["texto1"],p1,tam=150,cy=cy)
         if ks>0: sub.putalpha(sub.split()[3].point(lambda v:int(v*(1-ks))))
     else:
-        cy=vy(0.44)+flota(t,e["at"]["p2"][-1]+0.5,5,0.45)
         sub,_=grupo()
         # la 2.a frase es OPCIONAL: un plan con una sola frase es valido
         # (antes `e["texto2"]` reventaba al llegar el cambio, y el esquema la
         # daba por obligatoria: un plan limpio se rechazaba a si mismo)
         if e.get("texto2"):
-            titular(ctx,sub,t,e["texto2"],e["at"]["p2"],tam=124,cy=cy)
+            p2=e["at"].get("p2") or []
+            cy=vy(cy_base)+flota(t,(p2[-1] if p2 else cambio)+0.5,5,0.45)
+            titular(ctx,sub,t,e["texto2"],p2,tam=124,cy=cy)
     deco_bajo_texto(layer,deco,sub)
     return capa_salida(layer,t,e["to"])
 
@@ -2689,10 +2759,12 @@ def sc_canales(ctx,e,t):
     # centra bajo el rótulo; la bandeja entera flota con UNA flotación
     zx0_,_,zx1_,zy1_=caja_segura()
     iso_ok=ctx.iso is not None and es_marca_del_pack(e["marca"])
-    ancho110=ctx.tmp.textlength(e["marca"],font=ctx.fT(110,800))+(176 if iso_ok else 0)
+    ancho110=max(1.0, ctx.tmp.textlength(e["marca"],font=ctx.fT(110,800))+(176 if iso_ok else 0))
     a_m,b_m=tinta(ctx.fT(110*0.55*min(1.0,(zx1_-zx0_)*0.94/ancho110),800),e["marca"],"lm")
     n_c=len(e["canales"]); H_TJ=124
     centros,_=pila([max(b_m-a_m,int(150*0.55) if iso_ok else 0)]+[H_TJ]*n_c,bajo_rotulo(rotulo_y(), texto=e.get("rotulo"), ctx=ctx),zy1_,gap=SEPARA-16)
+    # Centro óptico: pila quedaba ~+113 px baja (validacion-espacial); subir bloque.
+    centros=[c-90 for c in centros]
     fl=flota(t,at["junta"]+0.6,5,0.36)
     k=entra(t, at["marca"], "lento")
     if k>0:
@@ -2890,13 +2962,8 @@ def sc_medianoche(ctx,e,t):
     return capa_salida(layer,t,e["to"])
 
 def wrap(text,fnt,maxw,tmp):
-    words=text.split(" "); lines=[]; cur=""
-    for w_ in words:
-        t2=(cur+" "+w_).strip()
-        if tmp.textlength(t2,font=fnt)<=maxw or not cur: cur=t2
-        else: lines.append(cur); cur=w_
-    if cur: lines.append(cur)
-    return lines
+    """Alias DRY de `linewrap` (conserva firma por compatibilidad)."""
+    return linewrap(text, fnt, maxw) or [""]
 
 def sc_chat(ctx,e,t):
     """Conversación cliente (izquierda) / IA (derecha), un mensaje a la vez.
@@ -2951,11 +3018,14 @@ def sc_chat(ctx,e,t):
             ke=min(1,entra(t, mm["at"]-mm["esc"], "elemento"))*(1-min(1,k))
             if ke>0.02:
                 bw=150; x=lado_x(bw); a=int(255*ke*visible)
-                d.rounded_rectangle([x,y,x+bw,y+ALTO_ESC],radius=28,fill=PANEL2+(a,))
-                for j in range(3):
-                    pul=0.4+0.6*(0.5+0.5*math.sin(t*7.5-j*0.9))
-                    cxp=x+45+j*30
-                    d.ellipse([cxp-8,y+34,cxp+8,y+50],fill=GRIS+(int(a*pul),))
+                def _burbuja_esc(dd, q, s, _x=x, _y=y, _bw=bw, _a=a):
+                    dd.rounded_rectangle(q([_x,_y,_x+_bw,_y+ALTO_ESC]),radius=28*s,fill=PANEL2+(_a,))
+                def _puntos_esc(dd, q, s, _x=x, _y=y, _a=a):
+                    for j in range(3):
+                        pul=0.4+0.6*(0.5+0.5*math.sin(t*7.5-j*0.9))
+                        cxp=_x+45+j*30
+                        dd.ellipse(q([cxp-8,_y+34,cxp+8,_y+50]),fill=GRIS+(int(_a*pul),))
+                sobre_capa(layer, [x, y, x+bw, y+ALTO_ESC], _burbuja_esc, _puntos_esc)
                 y+=(ALTO_ESC+GAP)*ke
         if k<=0: continue
         x=lado_x(mm["tw"]); hh=mm["hh"]
@@ -2981,9 +3051,10 @@ def sc_chat(ctx,e,t):
         fy=flota(t, lk["at"]+0.4, 8, 0.34)
         yy=min(H*0.72,caja_segura()[3]-chh-10)+(1-min(1,k))*ELEV+fy
         ak=int(255*clamp01(k*1.4)*latido(t, lk["at"]+0.4, 1.4, 0.08))
+        al_borde=int(60*latido(t, lk["at"]+0.4, 1.4, 0.30))
         d.rounded_rectangle([x,yy,x+cw,yy+chh],radius=28,fill=ACENTO+(int(235*ak/255),))
-        d.rounded_rectangle([x,yy,x+cw,yy+chh],radius=28,
-                            outline=BLANCO+(int(60*latido(t, lk["at"]+0.4, 1.4, 0.30)),), width=3)
+        sobre_capa(layer, [x, yy, x+cw, yy+chh],
+                   lambda dd, q, s: dd.rounded_rectangle(q([x,yy,x+cw,yy+chh]),radius=28*s,outline=BLANCO+(al_borde,),width=3*s))
         pon_texto(d, (x+40,yy+34),lk.get("titulo",""),font=ctx.fX(ESCALA["secundario"],800),fill=BLANCO+(ak,))
         pon_texto(d, (x+40,yy+84),lk.get("monto",""),font=ctx.fT(ESCALA["rotulo"],800),fill=BLANCO+(ak,))
     return capa_salida(layer,t,e["to"])
@@ -3028,7 +3099,7 @@ def color_de_temperatura(f_):
     return GRIS
 
 def sc_leads(ctx,e,t):
-    layer=Image.new("RGBA",(W,H),(0,0,0,0)); d=ImageDraw.Draw(layer)
+    layer=Image.new("RGBA",(W,H),(0,0,0,0))
     at=e["at"]
     kr=rotulo(ctx,layer,t,e.get("rotulo",""),at["rotulo"],y=rotulo_y())
     if kr>0:   # el total entra con su rótulo (y va en su marco fijo)
@@ -3049,15 +3120,18 @@ def sc_leads(ctx,e,t):
         sub,ds=grupo()   # la fila entera entra junta (tarjeta, avatar, textos, barra)
         yy=y0+i*paso+fy
         tarjeta(ctx,sub,zx0,yy,zx1-zx0,alto_fila)
-        es_hot = str(f.get("temp","")).lower().startswith(("calien","hot","alta"))
-        if f["temp"] in at and t>=at[f["temp"]]:   # el resaltado se enciende fundido, no de golpe
-            ah=int(255*smoothstep(clamp01((t-at[f["temp"]])/0.2)))
+        temp_val = f.get("temp", "")
+        es_hot = str(temp_val).lower().startswith(("calien","hot","alta"))
+        if temp_val and temp_val in at and t>=at[temp_val]:   # el resaltado se enciende fundido, no de golpe
+            ah=int(255*smoothstep(clamp01((t-at[temp_val])/0.2)))
             if es_hot:
-                ah=min(255, int(ah * latido(t, at[f["temp"]], 1.5, 0.10)))
-            ds.rounded_rectangle([zx0,yy,zx1,yy+alto_fila],radius=28,outline=color_temp(f)+(ah,),width=4)
+                ah=min(255, int(ah * latido(t, at[temp_val], 1.5, 0.10)))
+            sobre_capa(sub, [zx0-2, yy-2, zx1+2, yy+alto_fila+2],
+                       lambda dd, q, s, _ah=ah, _col=color_temp(f), yy=yy: dd.rounded_rectangle(
+                           q([zx0,yy,zx1,yy+alto_fila]),radius=28*s,outline=_col+(_ah,),width=4*s))
         pad_v=max(16, int((alto_fila-64)/2))
         ds.ellipse([zx0+24,yy+pad_v,zx0+88,yy+pad_v+64],fill=color_temp(f)+(255,))
-        pon_texto(ds, (zx0+56,yy+pad_v+32),f["nombre"][0],font=ctx.fT(36,800),fill=tinta_sobre(color_temp(f))+(int(255*clamp01(k)),),anchor="mm")   # tinta oscura: entra con la fila
+        pon_texto(ds, (zx0+56,yy+pad_v+32),str(f.get("nombre",""))[:1],font=ctx.fT(36,800),fill=tinta_sobre(color_temp(f))+(int(255*clamp01(k)),),anchor="mm")   # tinta oscura: entra con la fila
         bmax=min(260,(zx1-zx0)*0.32)   # barra de puntaje a la derecha, el texto se ajusta al resto
         ancho_txt=(zx1-zx0)-bmax-150
         pon_texto(ds, (zx0+112,yy+pad_v-4),f["nombre"],font=fuente_que_cabe(ctx.fX,f["nombre"],ESCALA["secundario"],ancho_txt,800),fill=BLANCO)
@@ -3231,6 +3305,8 @@ def sc_hoy(ctx,e,t):
                fill=GRIS+(int(255*clamp01(kr*1.5)),),anchor="ma")
     ck=prog(t,at["cuenta"],at["cuenta"]+0.8,ease_out)   # una sola curva
     tarjetas=e["tarjetas"]; n=len(tarjetas)
+    if n == 0:
+        return capa_salida(layer, t, e["to"])
     zx0,_,zx1,zy1=caja_segura()
     cols=2 if vertical else min(n, 3 if n <= 3 else 4)
     filas_=(n+cols-1)//cols
@@ -3325,13 +3401,8 @@ def sc_recupera(ctx,e,t):
 def sc_remate(ctx,e,t):
     layer=Image.new("RGBA",(W,H),(0,0,0,0)); d=ImageDraw.Draw(layer)
     ats=e["at"]["palabras"]
-    # palabras de las líneas
-    words=[]
-    for ln in e["lineas"]:
-        # el markup * ~ ^ no cuenta como palabra (mismas reglas que titular)
-        words+=[w for t_,_k in segmentos_resalte(ln) for w in t_.split(" ") if w]
     # flota muy lenta: dens 2.05 era el borde de banda del medidor
-    titular(ctx,layer,t,e["lineas"],ats,tam=ESCALA["titular"],cy=H*0.36+flota(t,ats[-1]+0.6,3,0.26))
+    titular(ctx,layer,t,e["lineas"],ats,tam=ESCALA["titular"],cy=H*0.36+flota(t,(ats[-1] if ats else 0)+0.6,3,0.26))
     g=e["at"]["gigante"]
     k=entra(t, g, "suave")   # pop→suave: menos arranques dens en el slam
     if k>0:
@@ -3531,9 +3602,7 @@ def sc_bars(ctx, e, t):
         if k <= 0:
             continue
         fraccion = clamp01((float(b.get("valor", 0) or 0) - vmin_eje) / span_eje)
-        col = b.get("color")
-        if col is None:
-            col = ACENTO if b.get("acento") else BLANCO
+        col = _color_de(b.get("color"), ACENTO if b.get("acento") else BLANCO)
         # track (gris) + fill con color
         x0 = zx0 + i * (bw + gap)
         # pista, etiqueta y cifra entran fundidas (0.3 s), no de golpe
@@ -3668,8 +3737,7 @@ def sc_gauge_anillo(ctx, e, t):
     valor = e.get("valor", 0)
     maxv = max(1e-9, e.get("max", 100))
     n = int(e.get("ticks", 50))
-    color = e.get("color")
-    col = tuple(color) + (255,) if isinstance(color, (list, tuple)) and len(color) == 3 else ACENTO
+    col = _color_de(e.get("color"), ACENTO)[:3] + (255,)
 
     # el dial vive en el centro de la zona segura: el objeto heroe.
     # `cy` es su altura en fraccion del alto (el copy va encima, en `y_frase`)
@@ -3706,10 +3774,9 @@ def sc_gauge_anillo(ctx, e, t):
     # dentro: la etiqueta pequena, la cifra grande y el sufijo
     fnt_val = ctx.fT(unidad() * 0.115, 700)
     val = cuenta_up(v0, valor, t, t_in, dur=dur_esc, progreso=g_)
-    texto_val = cuenta_up(0, valor, 1e9, 0)
     if e.get("sufijo"):
         fs = ctx.fT(unidad() * 0.042, 600)
-        pon_texto(d, (cx, cy - unidad() * 0.012), texto_val, font=fnt_val, fill=BLANCO + (255,), anchor="rm")
+        pon_texto(d, (cx, cy - unidad() * 0.012), val, font=fnt_val, fill=BLANCO + (255,), anchor="rm")
         pon_texto(d, (cx + unidad() * 0.012, cy - unidad() * 0.004), str(e["sufijo"]), font=fs,
                fill=GRIS + (230,), anchor="lm")
     else:
@@ -4008,6 +4075,8 @@ def sc_quote(ctx, e, t):
                                                   if lineas_rol else 0)
     ch = h_com + h_txt + h_est + h_aut + U * 0.10
     cy = max(zy0 + 70, (zy0 + zy1) / 2 - ch / 2 + 30)
+    # hold de cita: la tarjeta flota (sin ella se lee quieta / BALANCE muerto)
+    cy = cy + flota(t, t_card + 0.8, 4, 0.36)
     ac = int(255 * clamp01(k * 1.4))   # la tarjeta y su comilla entran fundidas, no de golpe
     tarjeta(ctx, layer, int(cx + (1 - s) * cw / 2), int(cy + (1 - s) * ch / 2),
             int(cw * s), int(ch * s), alpha=ac)
@@ -4081,8 +4150,9 @@ def sc_versus(ctx, e, t):
     lados = ((e.get("izquierda", {}), x0 + col_w / 2, at.get("izq", fr + 0.4), BLANCO, -1),
              (e.get("derecha", {}), x1 - col_w / 2, at.get("der", fr + 0.9), ACENTO, 1))
     n = max(1, *(len(l[0].get("items", [])) for l in lados))
-    y_label = H * 0.29
-    y_items = H * 0.38
+    fy = flota(t, fr + 1.2, 4, 0.34)   # hold vs: ambos lados respiran juntos
+    y_label = H * 0.29 + fy
+    y_items = H * 0.38 + fy
     fila_h = min(150, (min(y1 - 40, techo_fuente(ctx, e)) - y_items) / n)
     todos = [it for l in lados for it in l[0].get("items", [])] or [""]
     largo = max(todos, key=lambda x: ctx.tmp.textlength(x, font=ctx.fX(40, 600)))
@@ -4201,7 +4271,8 @@ def sc_typewriter(ctx, e, t):
     lh = tam * 1.32
     alto = lh * len(lineas)
     # flota más marcada: el hold tras escribir quedaba en muerto 0.12
-    y0 = H * 0.45 - alto / 2 + flota(t, t_in + 0.8, 7, 0.34)
+    # Centro óptico: +~45 px (0.45→0.475) — validacion-espacial typewriter −45.
+    y0 = H * 0.475 - alto / 2 + flota(t, t_in + 0.8, 7, 0.34)
     # panel de lectura: pad generoso + altura extra → ocup 0.17→≥0.20
     pad_panel = max(44, int(tam * 0.85))
     kp = smoothstep(clamp01((t - (t_in - 0.3)) / 0.4))
@@ -4213,7 +4284,7 @@ def sc_typewriter(ctx, e, t):
         d.rounded_rectangle([zx0, y0 - pad_panel, zx1, y0 + alto + pad_panel],
                             radius=28, outline=ACENTO + (int(40 * latido(t, t_in + 0.8, 1.5, 0.25)),),
                             width=2)
-    paso = 1 / float(e.get("cps", 12.5))
+    paso = 1 / max(0.1, float(e.get("cps", 12.5)))
     t_lin, cur = t_in, None
     for li, ln in enumerate(lineas):
         y = y0 + li * lh
@@ -4298,18 +4369,11 @@ def _frase_layout(ctx, e, tam, visibles=None, max_lineas=None, tam_corte=None):
     if max_lineas is not None and len(lineas) > max_lineas:
         # lo que no cabe NO se dibuja: se acorta el COPY, no se achica la letra
         lineas = lineas[:max_lineas]
-        linea_de, ancho_de = {}, {}
-        for li, ln in enumerate(lineas):
-            total = sum(w for _, _, w in ln) + gap * max(0, len(ln) - 1)
-            ancho_de[li] = total
-            for i, x, _ in ln:
-                linea_de[i] = li
-        return palabras, lineas, linea_de, ancho_de, gap, maxw
     linea_de, ancho_de = {}, {}
     for li, ln in enumerate(lineas):
         total = sum(w for _, _, w in ln) + gap * max(0, len(ln) - 1)
         ancho_de[li] = total
-        for i, x, _ in ln:
+        for i, _x, _ in ln:
             linea_de[i] = li
     return palabras, lineas, linea_de, ancho_de, gap, maxw
 
@@ -4330,7 +4394,7 @@ def y_de_pantalla(e, t, y_destino):
     fr, dy, dx = respiracion(e, t)
     if abs(fr - 1.0) < 1e-6:
         return y_destino
-    cx, cy = W / 2, CENTRO_Y * H
+    cy = CENTRO_Y * H
     return cy + (y_destino - cy - dy) / fr
 
 
@@ -4405,8 +4469,6 @@ def dibuja_frase(ctx, d, e, t, y_ancla, tam=None):
     # la ITALICA del display (el reel de referencia escribe en itálica): si la
     # escena la pide y el pack la trae, se usa; si no, la redonda.
     fab = ctx.fTi if (e.get("itálica") or e.get("italica")) else ctx.fX
-    fnt = fab(tam, 500)         # la frase es texto courant, no titular
-    fnt_b = fab(tam, 800)        # la palabra clave, en negrita
     clave = (e.get("clave") or "").strip().lower()
     seleccion = (e.get("seleccion") or "").strip().lower()
 
@@ -4427,7 +4489,6 @@ def dibuja_frase(ctx, d, e, t, y_ancla, tam=None):
     k = min(len(todas), int(max(0.0, t - t_in) * cps) + 1)
     if k <= 0:
         return 0
-    primero = max(0, k - ventana)
     # el layout es de las palabras VISIBLES: el bloque se recompone en cada
     # palabra nueva y sale centrado. Con el layout de la frase ENTERA, una
     # linea casi vacia se centraba como si estuviera llena y se salia del
@@ -4449,7 +4510,6 @@ def dibuja_frase(ctx, d, e, t, y_ancla, tam=None):
     # el interlineado se compensa con la camara: si no, el copy crecia y
     # menguaba con el zoom (la camara escala la capa entera).
     lh = tam * 1.52      # en la capa: con la camara, sale a 1,52 en pantalla
-    linea_ancla = max(linea_de.values()) if linea_de else 0
     zx0, _zy0, _zx1, _zy1 = caja_segura()
     y_ancla = y_de_pantalla(e, t, y_ancla)
     # respiración del bloque: sin ella el hold se lee muerto (lote 1: 81;
@@ -4776,7 +4836,13 @@ def sc_constancia(ctx, e, t):
     # 9:16 mitad vacío arriba (medido en el reel de verificación).
     y_def = (y1 - panel_h) if sobre_cara(e) else y_bloque(ctx, panel_h)
     y_panel = y_de_param(e.get("y"), y_def, panel_h)
-    y_panel = max(0, min(y_panel, H - panel_h))
+    y_panel = max(0, min(y_panel, H - panel_h - 4))
+    # hold largo sin eventos: flota el panel (misma pauta que cadena/cartel;
+    # sin ella el medidor lee quietud / BALANCE muerto en reposo).
+    # Sin int(): amp~6 a 0.34 Hz cambia <1 px entre muestras 0.5 s y se
+    # perdía en el redondeo (test_vida_en_reposo).
+    fy = flota(t, e["from"] + 1.0, 6, 0.34)
+    y_panel = y_panel + fy
 
     # el panel entra con la primera casilla (nada aparece de golpe)
     t_ins = tiempos_escalonados(at, "item", items, e["from"] + 0.3, e["from"])
@@ -4794,7 +4860,7 @@ def sc_constancia(ctx, e, t):
         hecho = it.get("hecho", False)
         # `hecho` puede ser un booleano (confirmada desde el principio o
         # nunca) o el SEGUNDO en que se confirma (el ✓ se dibuja entonces).
-        if isinstance(hecho, bool):
+        if hecho is None or isinstance(hecho, bool):
             kc = 1.0 if hecho else 0.0
         else:
             kc = clamp01((t - float(hecho)) / 0.28)
@@ -4841,7 +4907,7 @@ def sc_constancia(ctx, e, t):
                 pon_texto(dc, (x_t - ox, y_txt - oy + li * alto_linea), ln,
                         font=fnt, fill=BLANCO + (255,), anchor=anc)
             if kc < 1:
-                conf.putalpha(conf.split()[3].point(lambda v: int(v * kc)))
+                conf.putalpha(conf.split()[3].point(lambda v, kc=kc: int(v * kc)))
             sub.alpha_composite(conf, (ox, oy))
         fundir(layer, sub, k)
     return capa_salida(layer, t, e["to"])
@@ -5021,7 +5087,6 @@ def sc_cartel(ctx, e, t):
     `at{panel, icono, texto}`.
     """
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
     at = e.get("at") or {}
     x0, _, x1, y1 = caja_segura()
     PANEL_PAD = 30
@@ -5116,7 +5181,8 @@ def sc_camino(ctx, e, t):
     # nodos un poco mayores: ocup 0.13 era techo de trazo fino; subir R
     # llena la zona segura sin romper el ritmo del path (medido lote 3)
     R = int(e.get("radio", 78))
-    col_linea = e.get("color") or ACENTO
+    col_linea = _color_de(e.get("color"), ACENTO)
+    colores_camino = colores_de(e.get("colores"))
     n = len(estaciones)
     # el camino entero flota (amplitud 7): latido solo de grosor/alfa no
     # alcanza el umbral de muerto en el hold final (lote 2 → 0.19)
@@ -5171,7 +5237,7 @@ def sc_camino(ctx, e, t):
     t_asienta = e["from"] + (e["to"] - e["from"]) * 0.55
     g_vivo = max(grosor, int(grosor * latido(t, t_asienta, 1.4, 0.14)))
     trazado(mundo, pts, col_linea, grosor=g_vivo,
-            progreso=cabeza, desvanecer=0.22, cola=e.get("colores"))
+            progreso=cabeza, desvanecer=0.22, cola=colores_camino)
     # chispa que recorre el trazo ya escrito (y al asentar, el camino entero):
     # un punto de luz con `latido` — DRY, sin inventar una primitiva de path
     if t >= e["from"] + 0.4 and len(pts) >= 2:
@@ -5194,9 +5260,16 @@ def sc_camino(ctx, e, t):
         idx = int(pos * (len(pts) - 1))
         cx, cy = pts[idx]
         t_in = at.get(f"estacion{i}", e["from"])
+        # 1.ª estación desde `from`: evita frame vacío (flash camino ~35.75 s).
+        if i == 0:
+            t_in = min(float(t_in), float(e["from"]))
         k = entra(t, t_in, "elemento")
         if k <= 0:
-            continue
+            # Fantasma de la primera estación: la pista sola se leía como flash.
+            if i == 0 and t >= e["from"]:
+                k = 0.35
+            else:
+                continue
         encendida = cabeza >= pos - 0.02
         # la estación bajo la cabeza late: es el "ahora" del camino
         en_cabeza = encendida and abs(cabeza - pos) < (0.55 / n)
@@ -5214,7 +5287,7 @@ def sc_camino(ctx, e, t):
         pon_texto(dn, xy_et, str(est.get("titulo", "")).upper(), font=fnts[i],
                 fill=(BLANCO if encendida else GRIS) + (a,), anchor=anc)
         if k < 1:
-            sub_n.putalpha(sub_n.split()[3].point(lambda v: int(v * clamp01(k * 1.4))))
+            sub_n.putalpha(sub_n.split()[3].point(lambda v, k=k: int(v * clamp01(k * 1.4))))
         mundo.alpha_composite(sub_n)
 
     # EL VUELO DE LA CAMARA NO ES DE LA ESCENA: es de la PIEZA (el global
@@ -5247,7 +5320,6 @@ def sc_subrayado(ctx, e, t):
     texto = str(e.get("texto", "")).strip()
     if not texto:
         return capa_salida(layer, t, e["to"])
-    d = ImageDraw.Draw(layer)
     at = e.get("at") or {}
     zx0, _, zx1, _ = caja_segura()
     y = y_de_param(e.get("y"), H * 0.58)
@@ -5255,7 +5327,7 @@ def sc_subrayado(ctx, e, t):
     tam = int(e.get("tam", 72))
     fab = ctx.fTi if (e.get("itálica") or e.get("italica")) else ctx.fT
     fnt = fab(tam, 800)
-    col = e.get("color") or ACENTO
+    col = _color_de(e.get("color"), ACENTO)
     colores = colores_de(e.get("colores"))   # "serie": las categorías de la marca
 
     # el lema, centrado, con su markup (*clave* en el acento, ~caja~, ^caja^:
@@ -5274,6 +5346,8 @@ def sc_subrayado(ctx, e, t):
     if len(lineas) > max_lineas:
         RECORTES.append(dict(texto=texto, ancho_max=int(ancho_max)))
         lineas = lineas[:max_lineas]
+    if not lineas:
+        return capa_salida(layer, t, e["to"])
     alto_linea = int(tam * 1.16)
     # flota suave del bloque (amp 4): latido de grosor empeoraba dens/nota.
     # NO placa lisa: ocup mide TEXTURA; un PANEL plano bajaba ocup (0.14).
@@ -5520,11 +5594,13 @@ def sc_countdown(ctx, e, t):
     rodar = clamp01((RODAR - (restante - (mostrado - 1))) / RODAR) if mostrado > 0 else 0.0
     actual, siguiente = _fmt_tiempo(mostrado, formato), _fmt_tiempo(max(0, mostrado - 1), formato)
     tam = int(min(300, H * 0.20))   # en 16:9 el alto manda: aire bajo el rótulo
+    fnt = ctx.fT(tam, 800)
     while tam > 80:
         fnt = ctx.fT(tam, 800)
         if ancho_tabular(fnt) * len(actual) <= W - 2 * MARGEN:
             break
         tam -= 10
+    fnt = ctx.fT(tam, 800)
     k = entra(t, t0 - 0.3, "elemento")
     t_fin = t0 + total
     kf = entra(t, t_fin, "pop") if e.get("final") else 0.0
@@ -5731,6 +5807,7 @@ CAJA_FOCO = (0.22, 0.07)   # caja del objetivo por defecto (fracción de la capt
 
 def _cap_px(asp, bw, bh):
     """(ancho, alto) en px de la captura escalada para CUBRIR la ventana."""
+    asp = max(1e-3, float(asp))
     f = max(bw / 1.0, bh / asp)
     return f, f * asp
 
@@ -5745,6 +5822,7 @@ def a_vista_demo(x, y, asp, bw, bh):
 def encuadre_foco(fxp, fyp, z, bw, bh):
     """Esquina (cx, cy) de la ventana de zoom: centra el foco y se queda dentro
     de la captura (un objetivo del borde queda entero, nunca cortado)."""
+    z = max(1e-3, float(z))
     vw, vh = bw / z, bh / z
     cx = min(max(0.0, fxp - vw / 2), bw - vw)
     cy = min(max(0.0, fyp - vh / 2), bh - vh)
@@ -5754,7 +5832,7 @@ def encuadre_foco(fxp, fyp, z, bw, bh):
 def foco_recortado(paso, asp, bw, bh):
     """True si la caja del objetivo de un paso de demo NO cabe entera en la
     vista con su zoom (el chequeo de QA del recorte del foco)."""
-    z = min(2.0, float(paso.get("zoom", 1.6)))
+    z = max(1e-3, min(2.0, float(paso.get("zoom", 1.6))))
     cw, ch = _cap_px(asp, bw, bh)
     bx, by = paso.get("caja", CAJA_FOCO)
     fxp, fyp = a_vista_demo(paso.get("x", .5), paso.get("y", .5), asp, bw, bh)
@@ -5834,6 +5912,7 @@ def sc_demo(ctx, e, t):
             z = 1 + (min(2.0, p_.get("zoom", 1.6)) - 1 + deriva) * s_
             fx, fy, foco = p_.get("x", 0.5), p_.get("y", 0.5), s_
     fxp, fyp = fx * bw, fy * bh
+    z = max(1e-3, float(z))
     cx_, cy_ = fxp * (1 - 1 / z), fyp * (1 - 1 / z)
     vista = img.transform(img.size, Image.AFFINE, (1 / z, 0, cx_, 0, 1 / z, cy_),
                           resample=Image.BICUBIC)
@@ -5938,11 +6017,11 @@ def sc_rotulo_inferior(ctx, e, t):
     margen = max(SAFE["left"], int(W * 0.06))
     ancho_max = W - 2 * margen - 70
     tam = base
-    while tam > 24:   # fit: un nombre largo se encoge, nunca se sale del panel
-        fn, fr_ = ctx.fT(tam, 800), ctx.fX(int(tam * 0.55), 600)
+    while True:   # fit: un nombre largo se encoge, nunca se sale del panel
+        fn, fr_ = ctx.fT(tam, 800), ctx.fX(max(12, int(tam * 0.55)), 600)
         wn = ctx.tmp.textlength(e.get("nombre", ""), font=fn)
         wr = ctx.tmp.textlength(e.get("rol", ""), font=fr_) if e.get("rol") else 0
-        if max(wn, wr) <= ancho_max:
+        if max(wn, wr) <= ancho_max or tam <= 24:
             break
         tam -= 2
     pad = int(tam * 0.62)
@@ -6035,14 +6114,15 @@ def sc_hero(ctx, e, t):
         # UNA línea lo dejaba en 18 px (ilegible) para después partirlo en dos.
         fs, lns_s = texto_que_cabe(ctx.fX, sub_txt, ESCALA["secundario"],
                                    int(ancho_u * 0.90), 600, max_lineas=2)
-        ys = bajo_rotulo(yt, ESCALA["rotulo"], aire=1.15, texto=e.get("rotulo"), ctx=ctx)
+        ys = bajo_rotulo(yt, ESCALA["rotulo"], aire=1.15, texto=_tit, ctx=ctx)
         for li, ln_s in enumerate(lns_s):
             pon_texto(ImageDraw.Draw(layer), (W / 2, ys + li * int(fs.size * 1.22)), ln_s,
                                        font=fs, fill=GRIS + (als,), anchor="ma")
     # 3. Tarjeta Liquid Glass central con métrica (glass.samasante.com)
     t_c = at.get("card", e["from"] + 1.05)
     kc = entra(t, t_c, "elemento")
-    yc = y0 + int((y1 - y0) * 0.56)
+    # micro-vida del bloque central en el hold (hero asentado sin kenburns)
+    yc = y0 + int((y1 - y0) * 0.56) + flota(t, t_c + 0.6, 5, 0.36)
     hc = int((y1 - y0) * 0.23)
     wc = min(int(ancho_u * 0.92), 860)
     if kc > 0:
@@ -6161,7 +6241,6 @@ def sc_buscador(ctx, e, t):
     if k_bar <= 0:
         return capa_salida(layer, t, e["to"])
     
-    ancho_max = zx1 - zx0
     wb = ancho_columna()
     hb = int(unidad() * 0.09 if W > H else 94)
     xb = (W - wb) / 2
@@ -6294,8 +6373,9 @@ def sc_notificacion(ctx, e, t):
         ico_x = x0 + 26
         icx, icy = ico_x + r_ico, y_i + h_card / 2
         sobre_capa(d, (icx - r_vivo, icy - r_vivo, icx + r_vivo, icy + r_vivo),
-                   lambda d_, q, s: d_.rounded_rectangle(q(icx - r_vivo, icy - r_vivo, icx + r_vivo, icy + r_vivo),
-                                                         radius=14 * s, fill=ACENTO + (255,)),
+                   lambda d_, q, s, icx=icx, icy=icy, r_vivo=r_vivo:
+                   d_.rounded_rectangle(q(icx - r_vivo, icy - r_vivo, icx + r_vivo, icy + r_vivo),
+                                        radius=14 * s, fill=ACENTO + (255,)),
                    ss=SS, alfa=al)
         ico_char = it.get("icono", app[:1].upper())
         fnt_ico = ctx.fT(max(MIN_LETRA, int(r_ico * 1.0)), 800)
@@ -6777,10 +6857,15 @@ def sc_callout(ctx, e, t):
     d = ImageDraw.Draw(layer)
     at = e.get("at", {})
     zx0, zy0, zx1, zy1 = caja_segura()
+    # Entrada suave: evita flash luminancia al corte (cadena→callout ~30.5 s).
+    k_in = smoothstep(clamp01((t - e["from"]) / 0.28))
     # 1. la captura va DEBAJO (es lo que se resalta)
     if e.get("captura"):
         cap = imagen_ajustada(e["captura"], int(zx1 - zx0), int(zy1 - zy0))
         if cap is not None:
+            if k_in < 1:
+                cap = cap.copy()
+                cap.putalpha(cap.split()[3].point(lambda v: int(v * k_in)))
             layer.alpha_composite(cap, (int(zx0), int(zy0)))
     obj = e.get("objeto") or {}
     # 2. el punto resaltado: relativo a la captura si la hay, al lienzo si no
@@ -6796,7 +6881,7 @@ def sc_callout(ctx, e, t):
     # 3. el rotulo, ENCIMA de todo y con placa (si hay captura debajo)
     if e.get("titulo"):
         t_r = at.get("rotulo", e["from"])
-        k_r = entra(t, t_r, "suave")
+        k_r = entra(t, t_r, "suave") * k_in
         if k_r > 0:
             # el enfasis (*...*) se dibuja con los segmentos del motor: el texto
             # literal con asteriscos seria un bug
@@ -6825,7 +6910,7 @@ def sc_callout(ctx, e, t):
                          BLANCO + (al_r,), acento_legible(fondo_r, fr.size) + (al_r,), anchor="ma")
     # 4. la elipse que se dibuja + el punto exacto
     t_c = at.get("circulo", e["from"] + 0.35)
-    k_c = entra(t, t_c, "elemento")
+    k_c = entra(t, t_c, "elemento") * k_in
     if k_c > 0:
         elipse_se_dibuja(d, cx, cy, rx, ry, t, t_c, 0.9, ACENTO, 4)
         d.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], fill=ACENTO + (int(220 * k_c),))
@@ -6833,7 +6918,7 @@ def sc_callout(ctx, e, t):
     etiqueta = e.get("etiqueta", "")
     if etiqueta:
         t_e = at.get("etiqueta", t_c + 0.35)
-        k_e = entra(t, t_e, "suave")
+        k_e = entra(t, t_e, "suave") * k_in
         if k_e > 0:
             fnt = fuente_que_cabe(ctx.fT, etiqueta, ESCALA["dato"], zx1 - zx0 - 80, 800)
             sg_e = segs(etiqueta)
@@ -6964,7 +7049,8 @@ def sc_orbOpen(ctx, e, t):
     at = e.get("at", {})
     zx0, zy0, zx1, zy1 = caja_segura()
     cx = W / 2
-    cy = H * 0.38
+    # esfera + titular flotan juntos en el hold (orbOpen sin eventos largos)
+    cy = H * 0.38 + flota(t, e["from"] + 1.2, 5, 0.32)
     r = int(unidad() * 0.19)
     t_s = e["from"] + 0.1
     k_s = entra(t, t_s, "bloque")
@@ -7088,9 +7174,11 @@ def sc_lista(ctx, e, t):
     gap = max(tam * 0.9, unidad() * 0.03)
     alto_col = max(sum(b[2] for b in bloques[c * filas:(c + 1) * filas]) + gap * (len(bloques[c * filas:(c + 1) * filas]) - 1)
                    for c in range(cols))
-    y_top = y_bloque(ctx, alto_col, titulo, bool(e.get("fuente")))
+    # UNA flota de grupo (animacion.md §4): no cada viñeta con su fase
+    y_top = y_bloque(ctx, alto_col, titulo, bool(e.get("fuente"))) + flota(
+        t, e["from"] + 1.1, 5, 0.36)
     t_ins = tiempos_escalonados(at, "item", items, e["from"] + 0.3, e["from"])
-    for i, (ls, lt, alto) in enumerate(bloques):
+    for i, (ls, lt, _alto) in enumerate(bloques):
         k = entra(t, t_ins[i], "elemento")
         if k <= 0:
             continue
@@ -7171,6 +7259,25 @@ def _instalar_tokens(c):
     global GRIS_DETALLE, GRIS_INACTIVO, GRIS_ELEVADO
     g = tokens_de_gris(NEGRO, BLANCO, GRIS, PANEL2, c)
     GRIS_DETALLE, GRIS_INACTIVO, GRIS_ELEVADO = g["detalle"], g["inactivo"], g["elevado"]
+
+
+def _reset_identidad():
+    """Restaura identidad, tipografías, reglas y tokens a NEUTRO entre renders."""
+    global LOGO, ISOTIPO, MARCA_NOMBRE, TRANSICIONES, SOLAPE, SOLAPE_PRE
+    global OUTRO_SOBRIO, REBOTE, PARTICULAS, VOLUMEN, FJ, FJI, FM, MONO
+    _instalar_tokens(dict(NEUTRO, gris_superficie=(26, 26, 26)))
+    FJ = resolver_fuente(TIPOS_MOTOR["titulares"], generica="sans-bold")
+    FJI = None
+    FM = resolver_fuente(TIPOS_MOTOR["texto"], generica="sans")
+    MONO = resolver_fuente(MONO_FAMILIA, "DejaVu Sans Mono", "Consolas", "Menlo", generica="mono")
+    LOGO = None; ISOTIPO = None; MARCA_NOMBRE = None
+    TRANSICIONES = "libre"
+    OUTRO_SOBRIO = False
+    REBOTE = True; PARTICULAS = True; VOLUMEN = True
+    CASO_MARCA.clear()
+    SOLAPE, SOLAPE_PRE = SOLAPE_LIBRE, SOLAPE_PRE_LIBRE
+    RECORTES.clear()
+    CAJAS_CONTENIDO.clear()
 
 
 def aplicar_paleta(nombre):
@@ -7519,7 +7626,7 @@ def respiracion(e,t):
     if _CAMARA["activa"]:
         # trayectoria global: continua por construcción (mismo t -> misma escala)
         dx,_dy_rec=_offset_camara(t)
-        return (_escala_camara(t), _CAMARA["flota"]*math.sin(2*math.pi*0.3*t), dx)
+        return (_escala_camara(t), flota(t, 0, _CAMARA["flota"], FLOTA_HZ), dx)
     dt=max(0.0,t-e["from"])
     dur=max(0.5,e.get("to",e["from"]+4.0)-e["from"])
     # ease_in_out (una curva canónica): arranca y llega sin tirón; pasado el
@@ -7561,6 +7668,9 @@ def encuadre(ctx,e,idx,t,ts=None):
 
 def componer(ctx,escenas,dur,t,manchas_ok):
     """Compone el frame en el instante t (puede ser sub-frame, para el blur)."""
+    if not escenas:
+        bg=Image.new("RGBA",(W,H),(0,0,0,0)) if ALFA else mundo(ctx,t,seed=1)
+        return bg if ALFA else bg.convert("RGB")
     t=max(0.0,min(t,dur-1e-6))
     s=None; si=0
     for i,e in enumerate(escenas):
@@ -7572,7 +7682,7 @@ def componer(ctx,escenas,dur,t,manchas_ok):
     ts=instante_saliente(s,t) if sale_por_mascara(escenas,si,manchas_ok) else t
     layer=encuadre(ctx,s,si,t,ts)
     ep=escenas[si-1] if si>0 else None
-    if s.get("transicion")=="iris" and si>0 and t-s["from"]<0.9:
+    if s.get("transicion")=="iris" and si in manchas_ok and t-s["from"]<0.9:
         # IRIS: la escena nueva se abre en circulo desde un punto (la cara)
         prev=encuadre(ctx,ep,si-1,t,instante_saliente(ep,t))
         fx=s.get("transicionX",0.5); fy=s.get("transicionY",0.38)
@@ -7622,8 +7732,14 @@ def capa_entrada(layer,t,t0,dur=0.03):
 
 def frame_con_blur(ctx,escenas,dur,t,fps,n,obturador,manchas_ok):
     """Motion blur por submuestreo temporal: promedia n sub-frames repartidos en
-    la ventana del obturador (0.5 = 180°, el look de cine). n=1 lo desactiva."""
-    img = componer(ctx,escenas,dur,t,manchas_ok) if n<=1 else _blur_de_submuestreo(ctx,escenas,dur,t,fps,n,obturador,manchas_ok)
+    la ventana del obturador (0.5 = 180°, el look de cine). n=1 lo desactiva;
+    n<0 activa el modo adaptativo con tope -n (`--blur auto[:N]`)."""
+    if n < 0:
+        img = _blur_adaptativo(ctx,escenas,dur,t,fps,-n,obturador,manchas_ok)
+    elif n <= 1:
+        img = componer(ctx,escenas,dur,t,manchas_ok)
+    else:
+        img = _blur_de_submuestreo(ctx,escenas,dur,t,fps,n,obturador,manchas_ok)
     amp = _GRANO["amp"]
     if amp > 0:
         # el grano va DESPUES del blur: el grano es de la pelicula, no del
@@ -7674,7 +7790,9 @@ def _init_worker(brand_path,acento,plan,maximo_cfg,safe=None,escalas=None,alfa=F
         import io, contextlib
         with contextlib.redirect_stdout(io.StringIO()): aplicar_paleta(paleta)
     elif acento:
-        ACENTO=hex_a_rgb(acento); ACENTO_OSC=tuple(max(0,int(c*0.65)) for c in ACENTO)
+        import io, contextlib
+        with contextlib.redirect_stdout(io.StringIO()):
+            aplicar_paleta("#" + str(acento).lstrip("#"))
     if safe: SAFE.update(safe)
     if escalas: _ESCALA.update(escalas)
     aplicar_globales(plan)
@@ -7710,7 +7828,8 @@ def revisar_overlay(tmpd,n,fps):
     dentro del title-safe 5%. Devuelve la lista de avisos."""
     avisos=[]; caja=None
     def alfa(fi):
-        return Image.open(f"{tmpd}/f_{fi:04d}.png").split()[3].point(lambda v:255 if v>12 else 0)
+        with Image.open(f"{tmpd}/f_{fi:04d}.png") as _im:
+            return _im.split()[3].point(lambda v:255 if v>12 else 0)
     if alfa(0).getbbox(): avisos.append("el primer frame no está vacío: el overlay aparece de golpe")
     if alfa(n-1).getbbox(): avisos.append("el último frame no está vacío: el overlay se corta de golpe")
     for fi in range(0,n,max(1,int(fps/3))):
@@ -7750,6 +7869,7 @@ def render(plan_path,plan,out,a):
     except ValueError:
         sys.exit("ERROR: tamano debe ser ANCHOxALTO, ej. 1920x1080")
     from _comun import resolver_pack
+    _reset_identidad()
     brand_path = resolver_pack(a.brand or plan.get("brand"))   # marca SOLO si se pide
     if brand_path:
         aplicar_brand(brand_path)   # la marca manda SIEMPRE que se haya pedido
@@ -7775,20 +7895,25 @@ def render(plan_path,plan,out,a):
     if a.preview:
         return _preview(ctx,escenas,dur,fps,a,manchas_ok)
     tmpd=f"{out}.frames"; os.makedirs(tmpd,exist_ok=True)
-    # la caché de frames vale solo si el plan, motor, pack, fps, blur y tamaño coinciden
-    clave="|".join([firma, str(fps), str(a.blur), f"{W}x{H}", "1" if ALFA else "0"])
+    # la caché de frames vale solo si el plan, motor, pack, fps, blur, obturador, paleta, plataforma y tamaño coinciden
+    clave="|".join([firma, str(fps), str(a.blur), str(a.obturador),
+                    str(a.paleta or ""), str(a.plataforma or ""), f"{W}x{H}", "1" if ALFA else "0"])
     marca_cache=os.path.join(tmpd,".firma")
+    previa=""
     if os.path.isfile(marca_cache):
-        previa=open(marca_cache,encoding="utf-8").read().strip()
-        if previa != clave and not a.force:
-            # plan/pack distinto: no reutilizar frames ajenos
-            import shutil
-            shutil.rmtree(tmpd)
-            os.makedirs(tmpd, exist_ok=True)
-    open(marca_cache,"w",encoding="utf-8").write(clave)
-    print(f"{n} frames, {len(escenas)} escenas, blur x{a.blur}"+(" · overlay con alfa" if ALFA else ""),flush=True)
-    if a.blur and a.blur>1:
-        print(f"  blur x{a.blur}: cada frame se compone {a.blur} veces; en una VM modesta "
+        with open(marca_cache,encoding="utf-8") as _fh:
+            previa=_fh.read().strip()
+    if a.force or not os.path.isfile(marca_cache) or previa != clave:
+        # --force o plan/pack distinto: limpiar para no dejar frames fantasma
+        import shutil
+        shutil.rmtree(tmpd)
+        os.makedirs(tmpd, exist_ok=True)
+    with open(marca_cache,"w",encoding="utf-8") as _fh:
+        _fh.write(clave)
+    blur_lbl = f"auto:{-a.blur}" if a.blur < 0 else f"x{a.blur}"
+    print(f"{n} frames, {len(escenas)} escenas, blur {blur_lbl}"+(" · overlay con alfa" if ALFA else ""),flush=True)
+    if a.blur and (a.blur > 1 or a.blur < 0):
+        print(f"  blur {blur_lbl}: cada frame puede componerse varias veces; en una VM modesta "
               f"una pieza de ~60 s puede tardar varios minutos (progreso con ETA abajo; "
               f"sin --force, reanudar retoma los frames ya hechos)",flush=True)
     pend=[fi for fi in range(n) if a.force or not os.path.exists(f"{tmpd}/f_{fi:04d}.png")]
@@ -7975,7 +8100,8 @@ def _sin_markup_en_items(e):
             e[k]=[{c:(texto_plano(x[c]) if c in CAMPOS_TEXTO_ITEM and isinstance(x[c],str) else x[c])
                    for c in x} for x in v]
 
-COMUNES={"tipo","from","to","at","transicion","transicionX","transicionY","respira","voz"}
+# `siguiente`: meta de hilo (dramaturgia.md / auditar_plan); no lo pinta el motor.
+COMUNES={"tipo","from","to","at","transicion","transicionX","transicionY","respira","voz","siguiente"}
 # Campos cuyo valor es un TOKEN que el motor interpreta (color, canal, quién
 # habla, ruta, separador, archivo), no copy que el espectador lee. Una lista:
 # quien estresa el copy (validate_skill, copy x2) recorre solo el texto.
@@ -8147,7 +8273,7 @@ def preparar_escenas(ctx,plan):
             try:   # compone de verdad (escala_segura cachea por índice: no basta)
                 for t in (e["from"]+0.05,(e["from"]+e["to"])/2,e["to"]-0.05): pintar(ctx,e,t)
                 escala_segura(ctx,e,i)
-            except (KeyError,IndexError,TypeError) as ex:
+            except (KeyError,IndexError,TypeError,ValueError) as ex:
                 sys.exit(error_de_escena(e,i,ex))
     return escenas
 
@@ -8217,28 +8343,30 @@ def _preview(ctx, escenas, dur, fps, a, manchas_ok):
     d = _tf.mkdtemp(prefix="editoria_preview_")
     tiles = []
     vistos = []
-    for t in instantes:
-        if t < 0 or t > dur:
-            print(f"AVISO: {t}s esta fuera del plan (dura {dur}s): se omite", flush=True)
-            continue
-        t0 = _time.time()
-        img = frame_con_blur(ctx, escenas, dur, t, fps, a.blur, a.obturador, manchas_ok)
-        ms = (_time.time() - t0) * 1000
-        ruta = os.path.join(d, f"t_{t:07.2f}.png")
-        img.save(ruta, **PNG_CUADRO)
-        tiles.append((ruta, f"{t:.2f}s", ""))
-        vistos.append(t)
-        print(f"  {t:.2f}s  {ms:.0f} ms/frame", flush=True)
-    if not tiles:
-        sys.exit("ERROR: ningun instante del --preview cae dentro del plan")
-    if a.hoja:
-        salida = a.hoja
-    elif a.out:
-        salida = os.path.splitext(a.out)[0] + ".preview.jpg"
-    else:
-        salida = os.path.splitext(a.plan)[0] + ".preview.jpg"
-    mosaico(tiles, cols=min(3, len(tiles)), ancho_tile=640, salida=salida)
-    _sh.rmtree(d, ignore_errors=True)   # el mosaico ya tiene los pixeles en memoria
+    try:
+        for t in instantes:
+            if t < 0 or t > dur:
+                print(f"AVISO: {t}s esta fuera del plan (dura {dur}s): se omite", flush=True)
+                continue
+            t0 = _time.time()
+            img = frame_con_blur(ctx, escenas, dur, t, fps, a.blur, a.obturador, manchas_ok)
+            ms = (_time.time() - t0) * 1000
+            ruta = os.path.join(d, f"t_{t:07.2f}.png")
+            img.save(ruta, **PNG_CUADRO)
+            tiles.append((ruta, f"{t:.2f}s", ""))
+            vistos.append(t)
+            print(f"  {t:.2f}s  {ms:.0f} ms/frame", flush=True)
+        if not tiles:
+            sys.exit("ERROR: ningun instante del --preview cae dentro del plan")
+        if a.hoja:
+            salida = a.hoja
+        elif a.out:
+            salida = os.path.splitext(a.out)[0] + ".preview.jpg"
+        else:
+            salida = os.path.splitext(a.plan)[0] + ".preview.jpg"
+        mosaico(tiles, cols=min(3, len(tiles)), ancho_tile=640, salida=salida)
+    finally:
+        _sh.rmtree(d, ignore_errors=True)   # el mosaico ya tiene los pixeles en memoria
     print(f"hoja de contactos del plan: {salida}")
     print(f"instantes: {', '.join(f'{t:.2f}s' for t in vistos)} · duracion del plan: {dur}s")
     return salida
@@ -8737,13 +8865,17 @@ def main():
             sys.exit(f"ERROR fila {n_}: el plan usa {{{', '.join(sorted(faltan))}}} y la tabla "
                      f"no tiene esa(s) columna(s): {', '.join(fila)}")
         if out==a.out and len(sel)>1:
-            b,ext=os.path.splitext(a.out); out=f"{b}_{n_:03d}{ext}"
+            if a.out is None:
+                out=f"{os.path.splitext(os.path.basename(a.plan))[0]}_{n_:03d}.preview.mp4"
+            else:
+                b,ext=os.path.splitext(a.out); out=f"{b}_{n_:03d}{ext}"
         medios_o_morir(p_,base,f"la fila {n_}")
         trabajos.append((n_,p_,out))
     print(f"plantilla × {len(trabajos)} fila(s) de {a.datos}",flush=True)
     for n_,p_,out in trabajos:
         ruta=f"{out}.plan.json"   # el plan resuelto queda junto al video (reproducible)
-        json.dump(p_,open(ruta,"w",encoding="utf-8"),ensure_ascii=False,indent=1)
+        with open(ruta,"w",encoding="utf-8") as _fh:
+            json.dump(p_,_fh,ensure_ascii=False,indent=1)
         print(f"— fila {n_}: {out}",flush=True)
         render(ruta,p_,out,a)
 

@@ -116,10 +116,16 @@ def main():
     if a.destino == "ref":
         if not a.ref:
             sys.exit("error: --destino ref requiere --ref NOMBRE")
+        if "/" in a.ref or "\\" in a.ref or ".." in a.ref:
+            sys.exit("error: --ref debe ser un nombre de referencia sin rutas ni '..'")
         rel = "references/%s.md" % a.ref
     else:
         rel = DESTINOS[a.destino]
     ruta = os.path.join(BASE, rel)
+    if a.destino == "ref":
+        ref_dir = os.path.realpath(os.path.join(BASE, "references"))
+        if os.path.commonpath([ref_dir, os.path.realpath(ruta)]) != ref_dir:
+            sys.exit("error: --ref fuera de references/")
     if not os.path.exists(ruta):
         sys.exit("error: no existe %s" % rel)
 

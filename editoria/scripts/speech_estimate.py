@@ -181,6 +181,8 @@ def calibrar(path_palabras: str, idioma: str = None):
     """Ritmo REAL (sílabas/s) de una voz medida → (tasa, idioma). Tramo de la
     primera a la última palabra del palabras.json, con las pausas internas."""
     ps = leer_palabras(path_palabras)
+    if not ps:
+        sys.exit(f"ERROR: {path_palabras}: sin palabras para calibrar")
     texto = " ".join(p["texto"] for p in ps)
     idioma = idioma or detectar_idioma(texto)
     tramo = ps[-1]["fin"] - ps[0]["inicio"]
@@ -270,22 +272,34 @@ def auditar_plan_voces(plan_or_path, idioma: str = "es", aire_inicial: float = A
         with open(plan_or_path, encoding="utf-8") as f:
             plan = json.load(f)
 
-    # las escenas CON voz, en orden: la voz siguiente es la que viene despues
-    con_voz = [(i, e) for i, e in enumerate(plan.get("escenas", [])) if e.get("voz")]
-    dur_video = plan.get("duracion")
+    # las escenas CON voz, en orden temporal: la voz siguiente es la que viene despues
+    con_voz = []
+    for i, e in enumerate(plan.get("escenas", [])):
+        if not isinstance(e, dict) or not isinstance(e.get("voz"), str) or not e["voz"].strip():
+            continue
+        try:
+            fr_v = float(e["from"]) if "from" in e else 0.0
+        except (TypeError, ValueError):
+            continue
+        con_voz.append((i, e, fr_v))
+    con_voz.sort(key=lambda item: item[2])
+    dur_video_raw = plan.get("duracion")
+    try:
+        dur_video = float(dur_video_raw) if dur_video_raw is not None else None
+    except (TypeError, ValueError):
+        dur_video = None
     alertas, avisos = [], []
-    for k, (idx, e) in enumerate(con_voz):
-        fr_v = float(e.get("from", 0))
+    for k, (idx, e, fr_v) in enumerate(con_voz):
         n = silabas(e["voz"], idioma)
         dur = estimar_duracion(e["voz"], idioma=idioma, ritmo=ritmo)
         fin = fr_v + aire_inicial + dur
         if k + 1 < len(con_voz):
             # el limite es donde empieza la voz siguiente
-            limite = float(con_voz[k + 1][1].get("from", 0)) + aire_inicial
+            limite = con_voz[k + 1][2] + aire_inicial
             contra_fin = False
         elif dur_video is not None:
             # la ultima voz: el borde del video
-            limite = float(dur_video)
+            limite = dur_video
             contra_fin = True
         else:
             limite = None

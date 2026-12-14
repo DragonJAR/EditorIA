@@ -34,7 +34,9 @@ solo desde esta lista ni desde `demo_plan.json`.
 ### "Quiero una apertura que enganche"
 `apertura` — gancho en dos tiempos: `texto1` entra (150 px), `texto2` lo
 sustituye (124 px) con `at.cambio`. La mancha crece desde un punto. Es la
-escena de la primera frase de la pieza, no un titular generico.
+escena de la primera frase de la pieza, no un titular generico. Qué debe
+hacer el gancho en el guion (promesa, 0–3 s, puente `siguiente`):
+`references/dramaturgia.md` — no se elige el tipo sin ese contrato.
 
 ### "Quiero señalar un dato dentro de una captura"
 `callout` — elipse que se dibuja sobre el punto exacto + etiqueta con placa.
@@ -213,8 +215,8 @@ no es un menú paralelo). El catálogo por intención y el motor de cada opción
 se exponen aquí:
 
 ```bash
-python scripts/repertorio.py listar
-python scripts/repertorio.py resolver --id orbit
+python3 scripts/repertorio.py listar
+python3 scripts/repertorio.py resolver --id orbit
 ```
 
 Si el pedido es vago, §2 nombra; si ya
@@ -245,11 +247,11 @@ las que la antigua tabla dejaba fuera (`versus`, `demo`, `callout`,
 El mecanismo, no la memoria del agente — **brief → sugerir → producir**:
 
 ```bash
-python scripts/repertorio.py sugerir --intenciones gancho,dato,proceso,cierre --anterior ../pieza-anterior/plan.json
-python scripts/repertorio.py sugerir --pedido "cascada suave / reels orbitando mi cara"
-python scripts/repertorio.py resolver --id orbit
-python scripts/repertorio.py cobertura plan.json
-python scripts/auditar_plan.py plan.json --anterior ../pieza-anterior/plan.json
+python3 scripts/repertorio.py sugerir --intenciones gancho,dato,proceso,cierre --anterior ../pieza-anterior/plan.json
+python3 scripts/repertorio.py sugerir --pedido "cascada suave / reels orbitando mi cara"
+python3 scripts/repertorio.py resolver --id orbit
+python3 scripts/repertorio.py cobertura plan.json
+python3 scripts/auditar_plan.py plan.json --anterior ../pieza-anterior/plan.json
 ```
 
 `sugerir --intenciones` elige una **escena de plan** por intención (rotación
@@ -287,18 +289,21 @@ el motor. Orden:
 5. **Si `motor=caption`**: `captions_identidades.py receta` (rail →
    `caption.py`; HF/matte → on-demand). Cadena:
    `references/flujo-talking-head.md`. No menú de skills HF/Reelsmaker.
-6. **Gesto de resorte en plan**: rol `MOVIMIENTO` (`titular`, `bloque`,
+6. **Si `motor=tecnica`**: misma superficie (`canvas`, `hand-draw`,
+   `remotion`, `hyperframes`, `3d`, `diagrama`, `manim`, `handraw-estilo`,
+   `pintura-cpu`). `resolver --id` dice el doc; manim/handraw/pintura
+   anteponen `motores_externos.py receta --id …` (clone-on-demand). Detalle:
+   `animacion.md` §0 / `motores-externos.md`. No abras un menú paralelo.
+7. **Gesto de resorte en plan**: rol `MOVIMIENTO` (`titular`, `bloque`,
    `elemento`, `suave`, `pop`, `lento` — `animacion.md` §3b). No inventes
    stiffness/damping.
-7. **Look**: brand pack / `direccion_arte.py`; markup `*clave*` / `~caja~` /
+8. **Look**: brand pack / `direccion_arte.py`; markup `*clave*` / `~caja~` /
    `^caja^`.
-8. **Globales ≠ opciones**: `cabecera`, `grano`, `camara` van en la raíz del
+9. **Globales ≠ opciones**: `cabecera`, `grano`, `camara` van en la raíz del
    plan (`plan-video.md`).
-9. **Si ninguna opción del catálogo sirve**: selector de oficio en
-   `animacion.md` §0 (canvas, HandDraw, Remotion, HyperFrames, 3D, híbrido,
-   diagramas) y declara la capacidad si falta (`capacidades.md`). No abras
-   un segundo catálogo.
-10. **Verifica barato**: preview del motor elegido + `auditar_plan.py` /
+10. **Si ninguna opción del catálogo sirve**: amplía el repertorio (no un
+    segundo menú) y declara la capacidad si falta (`capacidades.md`).
+11. **Verifica barato**: preview del motor elegido + `auditar_plan.py` /
    `medir_animacion.py` + puerta.
 
 ## 3. Receta de movimiento por escena

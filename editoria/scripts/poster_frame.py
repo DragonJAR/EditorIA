@@ -52,6 +52,8 @@ def main():
 
     base, _ = os.path.splitext(args.video)
     jpg = args.jpg or f"{base}_poster.jpg"
+    from _comun import asegurar_padre
+    asegurar_padre(jpg)
 
     # 1. extraer el poster del momento asentado
     run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
@@ -59,27 +61,36 @@ def main():
          # via RGB: decodifica con la matriz del video (BT.709) y el JPG queda
          # fiel; directo yuv->yuvj desplaza el color de marca
          "-frames:v", "1", "-vf", "format=rgb24", "-q:v", "2", jpg])
+    if not os.path.isfile(jpg):
+        sys.exit(f"ERROR: no se pudo extraer el poster en t={args.t}s (fuera de rango?)")
     print(f"poster extraido en t={args.t}s -> {jpg}")
 
-    # 2. hornear como frame 0 (mismos pixeles de dimension: sale del mismo render)
-    out = args.out
-    if out is None:
-        bak = args.video + ".bak"
-        os.replace(args.video, bak)
-        src = bak
-        out = args.video
-        print(f"backup: {bak}")
-    else:
-        src = args.video
-
-    run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-         "-i", src, "-i", jpg,
-         # el JPG pasa por RGB y se convierte a BT.709 antes del overlay: si
-         # no, el frame 0 sale con otro color que el resto del video
-         "-filter_complex", f"[1:v]format=rgb24,{VF_RGB_A_BT709}[p];"
-                            "[0:v][p]overlay=0:0:enable='eq(n,0)'[v]",
-         "-map", "[v]", "-map", "0:a?", *x264_args(18, "slow"),
-         "-c:a", "copy", out])
+    # 2. hornear como frame 0 en archivo temporal y reemplazar atómicamente
+    out = args.out or args.video
+    asegurar_padre(out)
+    mismo = os.path.realpath(out) == os.path.realpath(args.video)
+    ext_out = os.path.splitext(out)[1] or ".mp4"
+    tmp_out = f"{out}.poster_tmp_{os.getpid()}{ext_out}"
+    try:
+        run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+             "-i", args.video, "-i", jpg,
+             # el JPG pasa por RGB y se convierte a BT.709 antes del overlay: si
+             # no, el frame 0 sale con otro color que el resto del video
+             "-filter_complex", f"[1:v]format=rgb24,{VF_RGB_A_BT709}[p];"
+                                "[0:v][p]overlay=0:0:enable='eq(n,0)'[v]",
+             "-map", "[v]", "-map", "0:a?", *x264_args(18, "slow"),
+             "-c:a", "copy", tmp_out])
+        if args.out is None and mismo:
+            bak = args.video + ".bak"
+            os.replace(args.video, bak)
+            print(f"backup: {bak}")
+        os.replace(tmp_out, out)
+    finally:
+        if os.path.exists(tmp_out):
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
     print(f"OK frame 0 = poster -> {out} (duracion y audio intactos)")
 
 

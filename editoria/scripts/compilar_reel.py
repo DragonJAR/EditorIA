@@ -391,7 +391,13 @@ def main():
         segmentos = []
         # la apertura
         if a.apertura:
-            ini, fin = 0.0, min(APERTURA, _dur(a.apertura)), "apertura"
+            if not os.path.isfile(a.apertura):
+                print(f"ERROR: no existe --apertura: {a.apertura}", file=sys.stderr)
+                return 2
+            ini, fin = 0.0, min(APERTURA, _dur(a.apertura))
+            if fin - ini <= XFADE:
+                print(f"ERROR: --apertura demasiado corto ({fin - ini:.2f}s <= {XFADE}s)", file=sys.stderr)
+                return 2
             ruta = _recorta(a.apertura, ini, fin, os.path.join(tmp, "apertura.mp4"), a.fps)
             segmentos.append({"ruta": ruta, "dur": fin - ini})
         else:

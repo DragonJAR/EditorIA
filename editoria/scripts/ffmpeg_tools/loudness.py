@@ -50,6 +50,8 @@ def measure(path, I, tp, lra):
 def _normalizar_una(entrada, salida, lufs, tp, lra, bitrate, sample_rate, stats, duracion):
     """Una pasada de normalización (la medición de la entrada se reutiliza)."""
     meta = probe(entrada)
+    if not meta.get("audio"):
+        die(f"{entrada} no tiene pista de audio", kind="input")
     stats = stats or measure(entrada, lufs, tp, lra)
     af = (f"loudnorm=I={lufs}:TP={tp}:LRA={lra}"
           f":measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}"
@@ -111,7 +113,10 @@ def normalizar_para(entrada, salida, plataforma="reels", duracion=None, bitrate=
     """Normaliza al objetivo de la PLATAFORMA (tabla canónica _delivery:
     LUFS integrado y techo de true peak). Apunta 0.5 dB por debajo del techo
     y lo verifica (`normalizar`)."""
-    from _delivery import spec_of
+    try:
+        from ._delivery import spec_of
+    except ImportError:
+        from _delivery import spec_of
     sp = spec_of(plataforma)
     techo = float(sp.get("tp", -1.0))
     return normalizar(entrada, salida, lufs=float(sp.get("lufs", -14)), tp=techo - 0.5,

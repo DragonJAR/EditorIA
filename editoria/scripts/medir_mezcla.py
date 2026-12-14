@@ -52,9 +52,9 @@ def decodificar(ruta):
     if r.returncode != 0:
         sys.exit(f"ERROR: ffmpeg no pudo leer {ruta}")
     crudo = r.stdout
-    if np is not None:
-        return np.frombuffer(crudo, dtype=np.float32)
     n = len(crudo) // 4
+    if np is not None:
+        return np.frombuffer(crudo[:n * 4], dtype=np.float32)
     return struct.unpack(f"<{n}f", crudo[:n * 4])
 
 
@@ -76,12 +76,13 @@ def decodificar_estereo(ruta):
     if r.returncode != 0:
         return None, None
     crudo = r.stdout
+    pares = len(crudo) // 8
+    if pares < 1:
+        return None, None
+    n = pares * 2
     if np is not None:
-        a = np.frombuffer(crudo, dtype=np.float32)
-        if a.size < 2:
-            return None, None
+        a = np.frombuffer(crudo[:n * 4], dtype=np.float32)
         return a[0::2], a[1::2]
-    n = len(crudo) // 4
     vals = struct.unpack(f"<{n}f", crudo[:n * 4])
     return vals[0::2], vals[1::2]
 

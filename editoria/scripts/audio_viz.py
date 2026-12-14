@@ -49,13 +49,19 @@ def bandas_por_frame(audio, inicio, dur, fps, n):
     """Energía por banda (0..1) para cada frame, precalculada y suavizada
     (subida inmediata, caída 18%/frame): determinista y reproducible."""
     import numpy as np
+    if fps <= 0 or dur <= 0:
+        die(f"fps ({fps}) y duracion ({dur}) deben ser > 0", kind="input")
     sr = 22050
     cmd = ["ffmpeg", "-v", "error", "-ss", str(inicio), "-t", str(dur), "-i", audio,
            "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]
-    x = np.frombuffer(subprocess.run(cmd, capture_output=True).stdout, dtype=np.float32)
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0:
+        die(f"no se pudo leer audio de {audio}: {(proc.stderr or b'').decode('utf-8', 'replace')[:200]}")
+    raw = proc.stdout[: len(proc.stdout) // 4 * 4]
+    x = np.frombuffer(raw, dtype=np.float32)
     if len(x) < sr // 4:
         die(f"no se pudo leer audio de {audio}")
-    nf = int(dur * fps)
+    nf = max(1, int(dur * fps))
     win = 2048
     hann = np.hanning(win).astype(np.float32)
     bordes = np.geomspace(60, 9000, n + 1)                   # bandas log

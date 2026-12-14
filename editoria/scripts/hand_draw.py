@@ -392,7 +392,9 @@ def cmd_suavizar(args: argparse.Namespace) -> int:
 def cmd_pintar(args: argparse.Namespace) -> int:
     data = _cargar_json(args.entrada)
     if isinstance(data, dict) and ("strokes" in data or "trazos" in data):
-        trazos = data.get("strokes") or data.get("trazos")
+        trazos = data["strokes"] if "strokes" in data else data["trazos"]
+        if trazos is None:
+            trazos = []
     elif isinstance(data, list):
         trazos = data
     elif isinstance(data, dict) and ("points" in data or "puntos" in data):

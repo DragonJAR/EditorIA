@@ -14,7 +14,6 @@ Ejemplos:
   python3 chapters.py shorts-plan.json --tipo shorts
 """
 import argparse
-import json
 import os
 import sys
 
@@ -28,7 +27,10 @@ def fmt_tiempo(s):
     YouTube exige el primer capítulo en `00:00`. Si `s` es negativo o
     no-numérico, se redondea a 0.
     """
-    s = max(0, int(round(s)))
+    try:
+        s = max(0, int(round(float(s))))
+    except (TypeError, ValueError):
+        s = 0
     h, r = divmod(s, 3600)
     m, sec = divmod(r, 60)
     if h:

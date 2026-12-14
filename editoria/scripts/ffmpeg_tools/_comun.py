@@ -172,7 +172,7 @@ def _cleanup_partial_output(cmd: Sequence[str]) -> None:
     # SOLO ffmpeg escribe salidas: en ffprobe el último argumento es la ENTRADA
     # (un probe fallido sobre un archivo corrupto o un .json lo borraba: pérdida
     # de datos). Y nunca un archivo que el comando lee (-i).
-    if os.path.splitext(os.path.basename(str(cmd[0])))[0].lower() != "ffmpeg":
+    if not os.path.splitext(os.path.basename(str(cmd[0])))[0].lower().startswith("ffmpeg"):
         return
     output = cmd[-1]
     if output in {cmd[i + 1] for i, a in enumerate(cmd[:-1]) if a == "-i"}:
@@ -473,7 +473,10 @@ def probe(path: str, role: str = "input") -> Dict[str, Any]:
         if role == "output":
             _output_failed(path, f"ffprobe no puede leerlo:\n{proc.stderr.strip()}")
         die(f"ffprobe fallo en {path}:\n{proc.stderr.strip()}", kind="ffmpeg")
-    raw = json.loads(proc.stdout or "{}")
+    try:
+        raw = json.loads(proc.stdout or "{}")
+    except json.JSONDecodeError as ex:
+        die(f"ffprobe devolvio JSON invalido en {path}: {ex}", kind="ffmpeg")
     fmt = raw.get("format", {})
     streams = raw.get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"
@@ -543,8 +546,51 @@ def probe(path: str, role: str = "input") -> Dict[str, Any]:
 
 def default_output(input_path: str, suffix: str, ext: Optional[str] = None) -> str:
     p = Path(input_path)
-    new_ext = ext if ext else p.suffix.lstrip(".") or "mp4"
-    return str(p.with_name(f"{p.stem}_{suffix}.{new_ext}"))
+    new_ext = (ext.lstrip(".") if ext else p.suffix.lstrip(".")) or "mp4"
+    suf = (suffix or "").lstrip("_")
+    name = f"{p.stem}_{suf}.{new_ext}" if suf else f"{p.stem}.{new_ext}"
+    return str(p.with_name(name))
+
+
+def decoder_video_args(path: str) -> List[str]:
+    """Argumentos de decodificador de entrada para preservar alfa en WebM/VP9 (DRY)."""
+    return ["-c:v", "libvpx-vp9"] if os.path.splitext(str(path))[1].lower() == ".webm" else []
+
+
+def write_concat_list(paths: Sequence[str], dest: str) -> str:
+    """Escribe un archivo de lista para el demuxer concat de ffmpeg escapando comillas simples."""
+    with open(dest, "w", encoding="utf-8") as fh:
+        for p in paths:
+            escaped = os.path.abspath(str(p)).replace("'", "'\\''")
+            fh.write(f"file '{escaped}'\n")
+    return dest
+
+
+def atempo_chain(factor: float) -> str:
+    """Cadena de filtros atempo de ffmpeg para cualquier factor > 0 (DRY)."""
+    if factor <= 0:
+        die(f"el factor de velocidad debe ser > 0, recibido {factor}", kind="input")
+    parts: List[str] = []
+    f = float(factor)
+    while f > 2.0:
+        parts.append("atempo=2.0")
+        f /= 2.0
+    while f < 0.5:
+        parts.append("atempo=0.5")
+        f /= 0.5
+    parts.append(f"atempo={f:.6f}")
+    return ",".join(parts)
+
+
+def parse_size(spec: str, label: str = "tamano") -> Tuple[int, int]:
+    """Parsea 'ANCHOxALTO' validando enteros positivos (DRY)."""
+    try:
+        w, h = (int(v) for v in str(spec).lower().split("x", 1))
+    except (ValueError, AttributeError):
+        die(f"{label} debe ser ANCHOxALTO (ej. 1080x1920), recibido '{spec}'", kind="input")
+    if w <= 0 or h <= 0:
+        die(f"{label} debe tener dimensiones positivas, recibido '{spec}'", kind="input")
+    return w, h
 
 
 def add_common(ap: "argparse.ArgumentParser") -> None:
@@ -619,22 +665,28 @@ def verificar_alfa(path: str, frame: Optional[int] = None) -> float:
     El decoder nativo de ffmpeg para VP9 descarta el alfa: hay que forzar
     libvpx-vp9 al leer. Devuelve la fraccion transparente del frame."""
     ext = os.path.splitext(path)[1].lower()
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+    ffprobe = require_tool("ffprobe")
+    ffmpeg = require_tool("ffmpeg")
+    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=pix_fmt,nb_frames:stream_tags=alpha_mode,ALPHA_MODE",
                         "-of", "default=nw=1", path], capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f"ffprobe fallo verificando alfa en {path}: {(r.stderr or '').strip()}", kind="verification")
     tags = r.stdout.lower()
     if not ("alpha_mode=1" in tags if ext == ".webm" else "pix_fmt=yuva" in tags):
         die(f"{path} se escribio SIN canal alfa ({tags.strip()}); el build de ffmpeg "
             "no soporta alfa en este codec", kind="verification")
     if frame is None:   # el centro del clip: el hold, no el frame 0 (vacio)
-        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+        r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0",
                             "-count_packets", "-show_entries", "stream=nb_read_packets",
                             "-of", "csv=p=0", path], capture_output=True, text=True)
-        frame = int(r.stdout.strip() or 0) // 2
-    dec = ["-c:v", "libvpx-vp9"] if ext == ".webm" else []
-    raw = subprocess.run(["ffmpeg", "-v", "error", *dec, "-i", path, "-vf",
-                          f"select=eq(n\\,{frame})", "-frames:v", "1", "-f", "rawvideo",
-                          "-pix_fmt", "rgba", "-"], capture_output=True).stdout
+        n_pkts = _to_int((r.stdout or "").strip().splitlines()[0] if (r.stdout or "").strip() else None) or 0
+        frame = n_pkts // 2
+    dec = decoder_video_args(path)
+    proc = subprocess.run([ffmpeg, "-v", "error", *dec, "-i", path, "-vf",
+                           f"select=eq(n\\,{frame})", "-frames:v", "1", "-f", "rawvideo",
+                           "-pix_fmt", "rgba", "-"], capture_output=True)
+    raw = proc.stdout if proc.returncode == 0 else b""
     if not raw:
         die(f"no se pudo decodificar el frame {frame} de {path}", kind="verification")
     claros = sum(1 for i in range(3, len(raw), 4) if raw[i] == 0)
@@ -651,13 +703,17 @@ def version_motor() -> str:
     raiz = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     try:
         with open(os.path.join(raiz, "SKILL.md"), encoding="utf-8") as fh:
+            en_frontmatter = False
             for linea in fh:
-                m = re.match(r"\s*version:\s*[\"']?([^\"'\s]+)", linea)
-                if m:
-                    return m.group(1)
-                if linea.strip() == "---" and not linea.startswith("version"):
-                    # el segundo --- cierra el frontmatter; si ya vimos version, salimos arriba
-                    pass
+                if linea.strip() == "---":
+                    if not en_frontmatter:
+                        en_frontmatter = True
+                        continue
+                    break
+                if en_frontmatter:
+                    m = re.match(r"\s*version:\s*[\"']?([^\"'\s]+)", linea)
+                    if m:
+                        return m.group(1)
     except OSError:
         pass
     return "0"
@@ -702,12 +758,28 @@ def estampar_firma(salida: str, firma: str) -> None:
         cmd += ["-movflags", "+faststart"]
     cmd.append(tmp)
     run(cmd, quiet=True)
-    os.replace(tmp, salida)
+    if STATE.dry_run:
+        return
+    try:
+        os.replace(tmp, salida)
+    except OSError:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        raise
 
 def firma_de_video(path: str) -> Optional[str]:
     """La firma estampada en el video, o None si ese archivo no la trae."""
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment",
-                        "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
+    ffprobe = shutil.which("ffprobe") or "ffprobe"
+    try:
+        r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format_tags=comment",
+                            "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
+    except OSError:
+        return None
+    if r.returncode != 0:
+        return None
     txt = (r.stdout or "").strip()
     if txt.startswith(PREFIJO_FIRMA):
         return txt[len(PREFIJO_FIRMA):].strip() or None
@@ -723,7 +795,7 @@ def codificar_frames(patron: str, fps: float, salida: str, crf: int = 20,
     run(ffmpeg_base() + ["-framerate", str(fps), "-i", patron, *enc, "-an", salida],
         quiet=True)
     res: Dict[str, Any] = {"salida": salida, "alfa": ext in ALFA_ENC}
-    if ext in ALFA_ENC:
+    if ext in ALFA_ENC and not STATE.dry_run:
         res["transparente"] = round(verificar_alfa(salida), 3)
     return res
 
@@ -806,7 +878,9 @@ def fmt_smpte_time(seconds: float, fps: float) -> str:
     """Timecode SMPTE non-drop-frame 'hh:mm:ss:ff'."""
     if seconds < 0:
         seconds = 0.0
-    whole_fps = int(round(fps))
+    if fps <= 0:
+        die(f"fps debe ser > 0, recibido {fps}", kind="input")
+    whole_fps = max(1, int(round(fps)))
     total_frames = int(round(seconds * fps))
     frame = total_frames % whole_fps
     secs_total = total_frames // whole_fps
@@ -833,9 +907,19 @@ def escape_drawtext(text: str) -> str:
         .replace("'", "\\\\\\'")
         .replace("%", "\\%")
         .replace(",", "\\,")
+        .replace(";", "\\;")
         .replace("[", "\\[")
         .replace("]", "\\]")
     )
+
+
+def _import_plataforma():
+    """Importa `_plataforma` tanto en modo paquete como modulo suelto (DRY)."""
+    try:
+        from . import _plataforma as _plat
+    except ImportError:      # importado como modulo suelto (sys.path)
+        import _plataforma as _plat
+    return _plat
 
 
 def default_font_file(font_name: str) -> Optional[str]:
@@ -855,10 +939,7 @@ def default_font_file(font_name: str) -> Optional[str]:
     herramientas (look.py, scenes.py y shorts_plan.py) se caian al usarse
     tal como las documenta la skill.
     """
-    try:
-        from . import _plataforma as _plat
-    except ImportError:      # importado como modulo suelto (sys.path)
-        import _plataforma as _plat
+    _plat = _import_plataforma()
     # Incluye la sans genérica del SO como último recurso dentro de la misma llamada.
     return _plat.resolver_fuente(font_name, generica="sans")
 
@@ -868,7 +949,7 @@ def color_hex(value: str) -> str:
     v = str(value).strip().lstrip("#")
     if v.lower().startswith("0x"):
         v = v[2:]
-    if len(v) != 6:
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", v):
         die(f"el color debe ser RRGGBB, recibido '{value}'")
     return v.upper()
 
@@ -1340,7 +1421,7 @@ def ruta_de_pack(path_pack: Optional[str], valor: Optional[str]) -> Optional[str
     familia tipográfica instalada."""
     if not valor:
         return None
-    from _plataforma import resolver_fuente
+    resolver_fuente = _import_plataforma().resolver_fuente
     v = os.path.expanduser(str(valor))
     base = os.path.dirname(resolver_pack(path_pack) or "")
     cand = v if os.path.isabs(v) else os.path.join(base, v)
@@ -1351,7 +1432,7 @@ def fuente_marca(path_pack: Optional[str], rol: str = "titulares",
                  defecto: Optional[str] = None, generica: str = "sans-bold") -> Optional[str]:
     """Archivo de fuente para un rol del pack (titulares | texto | etiquetas_mono);
     sin pack o sin coincidencia, la empaquetada por defecto."""
-    from _plataforma import resolver_fuente
+    resolver_fuente = _import_plataforma().resolver_fuente
     t = (leer_pack(path_pack).get("tipografias") or {}).get(rol) or {}
     return (ruta_de_pack(path_pack, t.get("archivo")) or
             (resolver_fuente(t["familia"]) if t.get("familia") else None) or
@@ -1529,12 +1610,12 @@ def _transcribir_en_tmpdir(video, out_srt, tmpdir, language, model, audio_stream
     import subprocess
     ffmpeg = require_tool("ffmpeg")
     wav = os.path.join(tmpdir, "audio.wav")
-    subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                    "-i", video, "-map", f"0:a:{audio_stream}", "-vn",
-                    "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], check=True)
+    run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+         "-i", video, "-map", f"0:a:{audio_stream}", "-vn",
+         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], quiet=True)
     # 1. whisper.cpp
-    cli = shutil.which("whisper-cli") or shutil.which("whisper-cpp") or shutil.which("main")
-    if cli and (shutil.which("whisper-cli") or shutil.which("whisper-cpp")):
+    cli = shutil.which("whisper-cli") or shutil.which("whisper-cpp")
+    if cli:
         model_path = model
         if not os.path.exists(model_path):
             for cand in (os.path.expanduser(f"~/.cache/whisper.cpp/ggml-{model}.bin"),
@@ -1571,18 +1652,24 @@ def _transcribir_en_tmpdir(video, out_srt, tmpdir, language, model, audio_stream
     motivo_fw = None
     try:
         from faster_whisper import WhisperModel  # type: ignore
-        m = WhisperModel(model, device="cpu", compute_type="int8")
-        segments, _ = m.transcribe(wav, language=language, word_timestamps=False)
-        cues = [(seg.start, seg.end, seg.text.strip()) for seg in segments if seg.text.strip()]
-        if cues:
-            info("transcrito con faster-whisper")
-            write_srt(cues, out_srt)
-            return cues
-    except Exception as ex:  # noqa: BLE001
-        # Instalado pero roto (p. ej. PyAV incompatible) no es "no hay
-        # motor": el motivo se guarda y el error final es el suyo (F1).
-        motivo_fw = f"faster-whisper esta instalado pero fallo: {ex}"
-        info(motivo_fw)
+    except ImportError as ex:
+        if ex.name != "faster_whisper":
+            motivo_fw = f"faster-whisper esta instalado pero fallo: {ex}"
+            info(motivo_fw)
+    else:
+        try:
+            m = WhisperModel(model, device="cpu", compute_type="int8")
+            segments, _ = m.transcribe(wav, language=language, word_timestamps=False)
+            cues = [(seg.start, seg.end, seg.text.strip()) for seg in segments if seg.text.strip()]
+            if cues:
+                info("transcrito con faster-whisper")
+                write_srt(cues, out_srt)
+                return cues
+        except Exception as ex:  # noqa: BLE001
+            # Instalado pero roto (p. ej. PyAV incompatible) no es "no hay
+            # motor": el motivo se guarda y el error final es el suyo (F1).
+            motivo_fw = f"faster-whisper esta instalado pero fallo: {ex}"
+            info(motivo_fw)
     # 3. openai-whisper CLI
     if shutil.which("whisper"):
         cmd = ["whisper", wav, "--model", model, "--output_format", "srt",
@@ -1624,7 +1711,8 @@ def leer_palabras(path: str) -> List[Dict[str, Any]]:
     if isinstance(data, dict) and isinstance(data.get("segments"), list):
         for seg in data["segments"]:
             for w in (seg.get("words") or []) if isinstance(seg, dict) else []:
-                items.append((w, seg.get("hablante", seg.get("speaker"))))
+                if isinstance(w, dict):
+                    items.append((w, seg.get("hablante", seg.get("speaker"))))
     else:
         lista = (data.get("palabras") or data.get("words")) if isinstance(data, dict) else data
         items = [(w, None) for w in (lista or []) if isinstance(w, dict)]

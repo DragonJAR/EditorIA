@@ -46,6 +46,8 @@ def detect_scenes(path, threshold, min_len, duration, ratio=3.0):
          "scale=320:-2,scdet=threshold=0:sc_pass=1,metadata=print:file=-",
          "-f", "null", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        die(f"ffmpeg fallo detectando escenas en {path}: {(proc.stderr or '').strip()[-300:]}", kind="ffmpeg")
     times, scores, cur_t = [], [], None
     for line in proc.stdout.splitlines():
         m = SCORE_RE.match(line)
@@ -194,7 +196,7 @@ def main():
                     fh.write(f"{s:.2f}-{e:.2f}\n")
             info(f"guarde {args.edl}")
 
-    if args.sheet:
+    if args.sheet and scenes:
         _asegurar_padre(args.sheet)
         n = len(scenes)
         cols = min(4, max(1, n))

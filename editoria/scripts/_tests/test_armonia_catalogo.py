@@ -18,6 +18,11 @@ import sys
 import unittest
 from collections import Counter
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 BASE = os.path.dirname(SCRIPTS)
@@ -31,6 +36,7 @@ def _muestras():
     return data.get("escenas", data)
 
 
+@unittest.skipUnless(Image is not None, "Pillow")
 class TestMedianocheCabe(unittest.TestCase):
     """En 16:9 el teléfono se achica y la nota se agranda para seguir en el piso.
 
@@ -251,6 +257,7 @@ class TestMedianocheCabe(unittest.TestCase):
         self.assertEqual(fallos, [])
 
 
+@unittest.skipUnless(Image is not None, "Pillow")
 class TestRotuloUnico(unittest.TestCase):
     """Un rótulo: la misma altura canónica y el rol `rotulo` de la escala."""
 

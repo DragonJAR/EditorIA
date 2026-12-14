@@ -58,14 +58,16 @@ def cmd_unir(a):
     out = a.output or default_output(a.videos[0], "_unido", ext=".mp4")
     if a.rapido:
         # concat demuxer con stream copy (mismo codec/parámetros)
-        lst = os.path.join(dir_temp(), "editoria_concat.txt")
-        with open(lst, "w", encoding="utf-8") as f:
-            for v in a.videos:
-                f.write(f"file '{os.path.abspath(v)}'\n")
-        cmd = ffmpeg_base() + ["-f", "concat", "-safe", "0", "-i", lst,
-                               "-c", "copy", out]
-        run(cmd)
-        os.remove(lst)
+        from _comun import write_concat_list
+        lst = os.path.join(dir_temp(), f"editoria_concat_{os.getpid()}.txt")
+        write_concat_list(a.videos, lst)
+        try:
+            cmd = ffmpeg_base() + ["-f", "concat", "-safe", "0", "-i", lst,
+                                   "-c", "copy", out]
+            run(cmd)
+        finally:
+            if os.path.exists(lst):
+                os.remove(lst)
     else:
         inputs = []
         for v in a.videos:
@@ -186,7 +188,8 @@ def cmd_pip(a):
         fc = (f"[1:v]scale={a.ancho}:-2,setpts=PTS-STARTPTS[pip0];"
               f"[pip0]trim=0:{a.hasta},setpts=PTS-STARTPTS[pip];"
               f"[0:v][pip]overlay={pos}:enable='between(t,0,{a.hasta})':format=yuv420[e]")
-    cmd = (ffmpeg_base() + ["-i", a.base, "-i", a.overlay,
+    from _comun import decoder_video_args
+    cmd = (ffmpeg_base() + ["-i", a.base, *decoder_video_args(a.overlay), "-i", a.overlay,
                             "-filter_complex", fc, "-map", "[e]"])
     if meta.get("audio"):
         cmd += ["-map", "0:a", "-c:a", "copy"]
@@ -247,8 +250,9 @@ def cmd_marca_agua(a):
            "arriba-derecha": "W-w-30:30", "arriba-izquierda": "30:30"}.get(a.posicion, a.posicion)
     fc = (f"[1:v]format=rgba,colorchannelmixer=aa={a.opacidad}[wm];"
           f"[0:v][wm]overlay={pos}:format=yuv420[v]")
+    from _comun import decoder_video_args
     out = a.output or default_output(a.video, "_wm")
-    cmd = (ffmpeg_base() + ["-i", a.video, "-i", a.imagen,
+    cmd = (ffmpeg_base() + ["-i", a.video, *decoder_video_args(a.imagen), "-i", a.imagen,
                             "-filter_complex", fc, "-map", "[v]"])
     if meta.get("audio"):
         cmd += ["-map", "0:a", "-c:a", "copy"]
@@ -275,7 +279,7 @@ def cmd_audio(a):
                _vargs(meta, a) + [out])
         run(cmd)
     elif a.accion == "reemplazar":
-        if not os.path.isfile(a.fuente):
+        if not a.fuente or not os.path.isfile(a.fuente):
             die(f"no existe el audio: {a.fuente}")
         out = a.output or default_output(a.video, "_nuevo_audio")
         cmd = (ffmpeg_base() + ["-i", a.video, "-i", a.fuente,
@@ -292,7 +296,7 @@ def cmd_gif(a):
         die(f"no existe: {a.video}")
     probe(a.video)   # valida que sea un video legible
     out = a.output or default_output(a.video, "", ext=".gif")
-    pal = os.path.join(dir_temp(), "editoria_pal.png")
+    pal = os.path.join(dir_temp(), f"editoria_pal_{os.getpid()}.png")
     vf = f"fps={a.fps},scale={a.ancho}:-1:flags=lanczos"
     if a.inicio or a.duracion:
         ini = parse_time(a.inicio) if a.inicio else 0
@@ -301,12 +305,15 @@ def cmd_gif(a):
             pre += ["-t", str(parse_time(a.duracion))]
     else:
         pre = []
-    run(ffmpeg_base() + pre + ["-i", a.video, "-vf", f"{vf},palettegen", "-y", pal],
-        quiet=True)
-    run(ffmpeg_base() + pre + ["-i", a.video, "-i", pal,
-                               "-lavfi", f"{vf} [x]; [x][1:v] paletteuse",
-                               "-y", out], quiet=True)
-    os.remove(pal)
+    try:
+        run(ffmpeg_base() + pre + ["-i", a.video, "-vf", f"{vf},palettegen", "-y", pal],
+            quiet=True)
+        run(ffmpeg_base() + pre + ["-i", a.video, "-i", pal,
+                                   "-lavfi", f"{vf} [x]; [x][1:v] paletteuse",
+                                   "-y", out], quiet=True)
+    finally:
+        if os.path.exists(pal):
+            os.remove(pal)
     verify_output(out)
     info(f"OK {out} (GIF {a.fps}fps, {a.ancho}px)")
     emit(out)
@@ -484,7 +491,8 @@ def cmd_escala(a):
     if not os.path.isfile(a.video):
         die(f"no existe: {a.video}")
     meta = probe(a.video)
-    w, h = a.tamano.lower().split("x")
+    from _comun import parse_size
+    w, h = parse_size(a.tamano, "--tamano")
     vf = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
           f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={a.fondo},setsar=1")
     out = a.output or default_output(a.video, f"_{a.tamano}")
@@ -525,19 +533,9 @@ def cmd_velocidad(a):
     meta = probe(a.video)
     if not (0.25 <= a.factor <= 4.0):
         die("--factor debe estar entre 0.25 y 4.0")
+    from _comun import atempo_chain
     vf = f"setpts={1 / a.factor:.4f}*PTS"
-    af = f"atempo={a.factor}"
-    # atempo solo acepta 0.5-2.0: encadenar si hace falta
-    f = a.factor
-    tempos = []
-    while f > 2.0:
-        tempos.append("atempo=2.0")
-        f /= 2.0
-    while f < 0.5:
-        tempos.append("atempo=0.5")
-        f /= 0.5
-    tempos.append(f"atempo={f:.4f}")
-    af = ",".join(tempos)
+    af = atempo_chain(a.factor)
     out = a.output or default_output(a.video, f"_x{a.factor}")
     cmd = ffmpeg_base() + ["-i", a.video, "-vf", vf, "-map", "0:v"]
     if meta.get("audio"):
@@ -598,14 +596,14 @@ def cmd_chroma(a):
     meta = probe(a.video)
     mf = probe(a.fondo)
     es_video_fondo = bool(mf.get("video"))
+    vw = (meta.get("video") or {}).get("width") or 1080
+    vh = (meta.get("video") or {}).get("height") or 1920
     # fórmula del skill (ver references/tecnicas-video.md)
     ck = (f"chromakey={a.color}:{a.similitud}:{a.mezcla},"
           f"format=rgba")
-    if es_video_fondo:
-        fc = (f"[0:v]{ck}[fg];[1:v]scale=iw:ih[bg];[bg][fg]overlay=0:0:format=yuv420[v]")
-    else:
-        fc = (f"[0:v]{ck}[fg];[1:v]scale=iw:ih,format=rgba[bg];"
-              f"[bg][fg]overlay=0:0:format=yuv420[v]")
+    fc = (f"[0:v]{ck}[fg];"
+          f"[1:v]scale={vw}:{vh}:force_original_aspect_ratio=increase,crop={vw}:{vh},format=rgba[bg];"
+          f"[bg][fg]overlay=0:0:format=yuv420[v]")
     out = a.output or default_output(a.video, "_chroma")
     cmd = (ffmpeg_base() + ["-i", a.video, "-i", a.fondo,
                             "-filter_complex", fc, "-map", "[v]", "-shortest"])
@@ -780,6 +778,8 @@ def main():
     p.add_argument("-o", "--output")
     p.add_argument("--crf", type=int, default=18)
 
+    for sp in sub.choices.values():
+        add_common(sp)
     add_common(ap)
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "."))
