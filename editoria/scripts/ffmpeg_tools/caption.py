@@ -27,6 +27,11 @@ candidato terminaria en una, se encoge para que esa palabra abra el
 siguiente caption. Tambien limpia puntuacion (. , ! ? ; : salvo decimales,
 % y contracciones) y deja tiempos monotonos.
 
+Con --corte-oracion ningun cue junta dos oraciones: la palabra que cierra
+una (. ! ? … ; :) cierra tambien su cue, y la siguiente abre otro. Sin la
+opcion un cue puede leerse "…en Kiev Era falso", una frase que nadie dijo.
+Vale para --palabras y para --phrase-aware.
+
 Con --hablantes (podcast, entrevista) cada hablante lleva su color: el
 hablante sale del prefijo del cue ("ANA: hola") o del campo hablante/speaker
 de --palabras (WhisperX con diarizacion). Un cue nunca mezcla dos hablantes.
@@ -91,11 +96,18 @@ def _bare(word):
     return re.sub(r"^[^a-z0-9%]+|[^a-z0-9%]+$", "", w)
 
 
+def _cierra_oracion(word):
+    """True si la palabra termina la oración: puntuación de FIN_FRASE, aunque
+    la sigan comillas o paréntesis de cierre ("no.»"). Un decimal o una hora
+    ("3.5", "10:30") no terminan en ella."""
+    return word.rstrip("»\"')]").endswith(FIN_FRASE)
+
+
 def _abre_frase(word):
     """True si la palabra no debe cerrar un caption: leader word, negación o
     cantidad (que pide su unidad). Si la propia palabra cierra la oración
     ("...que no." / "...en 2024.") no arrastra nada: puede cerrar."""
-    if word.rstrip("»\"')]").endswith(FIN_FRASE):
+    if _cierra_oracion(word):
         return False
     b = _bare(word)
     return b in LEADERS or bool(NUMERO_RE.fullmatch(b))
@@ -153,13 +165,14 @@ def clean_word(word):
     return s or word
 
 
-def phrase_aware(cues, max_words=6):
+def phrase_aware(cues, max_words=6, oraciones=False):
     """Reagrupa cues en chunks frase-conscientes de hasta max_words palabras.
 
     - Ningun chunk termina en leader word, negacion o cantidad (salvo el
       ultimo, o si la palabra cierra la oracion): si el candidato terminaria
       en una, se encoge para que esa palabra abra el siguiente caption
       (minimo 2 palabras/chunk). Un cambio de hablante siempre corta.
+    - Con oraciones=True (--corte-oracion) ningun chunk junta dos oraciones.
     - Limpia puntuacion con clean_word (conserva decimales, % y contracciones).
     - Reparte el tiempo de cada cue entre sus palabras por longitud y deja
       los tiempos monotonos (fin >= inicio + 0.3s, sin solapes).
@@ -183,16 +196,18 @@ def phrase_aware(cues, max_words=6):
         return cues
     # sin tiempos reales: (inicio, fin, texto) como siempre — write_ass mide
     # por energia —, y (.., None, hablante) solo si el cue trae hablante
-    return [c[:3] + ((None, c[4]) if c[4] else ()) for c in agrupar_palabras(words, max_words)]
+    return [c[:3] + ((None, c[4]) if c[4] else ())
+            for c in agrupar_palabras(words, max_words, oraciones=oraciones)]
 
 
-def agrupar_palabras(words, max_words=6, cortes=()):
+def agrupar_palabras(words, max_words=6, cortes=(), oraciones=False):
     """[[palabra, inicio, fin, hablante?]] -> cues frase-conscientes (inicio,
     fin, texto, duraciones_cs, hablante): ningun cue termina en una palabra
     que abre frase (_abre_frase), nunca mezcla hablantes, nunca cruza un
     corte de escena de `cortes` (un cue a caballo entre dos escenas se lee
     sobre el plano equivocado y anticipa la voz siguiente), y los tiempos
-    quedan monotonos. duraciones_cs = tiempo de cada palabra hasta la
+    quedan monotonos. Con oraciones=True tampoco junta dos oraciones: la
+    palabra que cierra una (_cierra_oracion) cierra su cue. duraciones_cs = tiempo de cada palabra hasta la
     siguiente (el \\kf del karaoke), asi el resaltado cae en la silaba real."""
     hab = [w[3] if len(w) > 3 else None for w in words]
     chunks, i, n = [], 0, len(words)
@@ -209,6 +224,11 @@ def agrupar_palabras(words, max_words=6, cortes=()):
             if hab[k] != hab[i]:
                 j = k
                 break
+        if oraciones:                      # otra oracion = otro caption
+            for k in range(i, j - 1):
+                if _cierra_oracion(words[k][0]):
+                    j = k + 1
+                    break
         while j - i > 2 and j < n and hab[j] == hab[i] and _abre_frase(words[j - 1][0]):
             j -= 1
         chunks.append((words[i:j], hab[i]))
@@ -224,7 +244,7 @@ def agrupar_palabras(words, max_words=6, cortes=()):
     return out
 
 
-def cues_desde_palabras(path, max_words=6, cortes=()):
+def cues_desde_palabras(path, max_words=6, cortes=(), oraciones=False):
     """Tiempos REALES por palabra (cualquier formato de _comun.leer_palabras:
     alinear.py, Whisper/WhisperX, con hablante opcional) -> cues con karaoke
     exacto. Nunca se reparte un cue a partes iguales si hay tiempos reales."""
@@ -232,7 +252,7 @@ def cues_desde_palabras(path, max_words=6, cortes=()):
              if clean_word(p["texto"]).strip(PUNCT)]
     if not words:
         die(f"{path}: no trae palabras con inicio/fin")
-    return agrupar_palabras(words, max_words, cortes)
+    return agrupar_palabras(words, max_words, cortes, oraciones)
 
 
 def parse_text_cues(path, auto_seconds, gap, fps=None):
@@ -657,6 +677,10 @@ def main():
                           "tiempos monotonos")
     phr.add_argument("--phrase-words", type=int, default=6,
                      help="maximo de palabras por cue con --phrase-aware (default 6)")
+    phr.add_argument("--corte-oracion", action="store_true",
+                     help="ningun cue junta dos oraciones: la palabra que cierra una "
+                          "(. ! ? … ; :) cierra su cue y la siguiente abre otro. Vale para "
+                          "--palabras y para --phrase-aware; sin la opcion el agrupado no cambia")
     enc = ap.add_argument_group("codificacion")
     enc.add_argument("--crf", type=int, default=18, help="CRF de x264 (default 18)")
     enc.add_argument("--preset", default="medium", help="preset de x264 (default medium)")
@@ -750,14 +774,16 @@ def main():
         args.text = None
     if args.text or args.palabras:
         if args.palabras:
-            cues = cues_desde_palabras(args.palabras, args.phrase_words, cortes_escena)
+            cues = cues_desde_palabras(args.palabras, args.phrase_words, cortes_escena,
+                                       args.corte_oracion)
             info(f"{len(cues)} cues desde tiempos reales por palabra")
         else:
             cues = parse_text_cues(args.text, args.auto_seconds, args.gap, fps_for_tc)
         if args.hablantes:
             cues = con_hablante(cues)
         if args.phrase_aware and not args.palabras:
-            cues = phrase_aware(cues, max_words=args.phrase_words)
+            cues = phrase_aware(cues, max_words=args.phrase_words,
+                                oraciones=args.corte_oracion)
             info(f"reagrupados a {len(cues)} cues frase-conscientes "
                  f"(max {args.phrase_words} palabras)")
         if args.write_srt:
@@ -817,7 +843,8 @@ def main():
             args.colores_hablantes = colores_hablantes(args.hablantes, cues_for_ass, args.highlight_color)
             info("hablantes: " + ", ".join(f"{h}={c}" for h, c in args.colores_hablantes.items()))
         if args.phrase_aware and not (args.text or args.palabras):
-            cues_for_ass = phrase_aware(cues_for_ass, max_words=args.phrase_words)
+            cues_for_ass = phrase_aware(cues_for_ass, max_words=args.phrase_words,
+                                        oraciones=args.corte_oracion)
         ass_path = args.write_ass or os.path.splitext(output)[0] + ".ass"
         w, h = meta["video"]["width"], meta["video"]["height"]
         if meta["video"].get("rotation") in (90, -90, 270, -270):

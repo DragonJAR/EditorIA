@@ -47,6 +47,7 @@ python scripts/repertorio.py sugerir --pedido "karaoke vertical talking head"
 python scripts/repertorio.py resolver --id cap-rail-karaoke
 python scripts/ffmpeg_tools/caption.py corte.mp4 --palabras palabras.json \
   --karaoke --phrase-aware --animate pop -o con_sub.mp4
+# + --corte-oracion: cada oración abre su propio subtítulo (nunca "…punto. Otra…" en uno)
 # motion opcional:
 python scripts/repertorio.py sugerir --pedido "spotlight en mi cara"
 python scripts/efectos_talking_head.py receta --fx spotlight --start 2 --end 5
