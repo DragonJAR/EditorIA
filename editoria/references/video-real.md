@@ -32,7 +32,9 @@ vestirlo sin que se note el bisturí.
    `references/checklist-qa.md`.
 5. **Reencuadre a 9:16** (si el destino es vertical): crop centrado en la cara
    con **face-safe framing** — ojos en el tercio superior, la costura nunca
-   corta la cara. Verificar en el contact sheet (`look.py`), no a ciegas.
+   corta la cara. `verticalizar.py --modo cara` lo hace solo: sigue la cara
+   con una cámara que se queda quieta mientras la cara se mece y panea cuando
+   cambia de lugar. Verificar en el contact sheet (`look.py`), no a ciegas.
 6. **Relleno de saltos**: donde el jump-cut se nota, cubrir con B-roll, foto con
    movimiento (ver "Fotos → dinámicas" en `references/tecnicas-video.md`),
    captura de pantalla o gráfica. Regla: el B-roll se corta sobre el audio del

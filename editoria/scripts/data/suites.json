@@ -93,6 +93,7 @@
   "test_transiciones.py",
   "test_verificar_ritmo.py",
   "test_verticales.py",
+  "test_verticalizar_cara.py",
   "test_vida_en_reposo.py",
   "test_voz_local.py"
  ]

@@ -520,6 +520,14 @@ def probe(path: str, role: str = "input") -> Dict[str, Any]:
                 rotation = int(video["tags"]["rotate"])
             except ValueError:
                 pass
+        else:
+            # ffmpeg >= 5 ya no la pone en tags: viene en la "Display Matrix"
+            # del side data (el movil graba asi; medido: iPhone a -90)
+            for sd in video.get("side_data_list") or []:
+                try:
+                    rotation = int(sd["rotation"]) if "rotation" in sd else rotation
+                except (TypeError, ValueError):
+                    pass
         out["video"] = {
             "codec": video.get("codec_name"),
             "width": _to_int(video.get("width")),
