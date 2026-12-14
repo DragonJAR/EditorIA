@@ -200,6 +200,131 @@ class TestCliHelpAndModularImports(unittest.TestCase):
             self.assertEqual(r.returncode, 0, f"{rel} --help falló con rc={r.returncode}: {r.stderr}")
             self.assertIn("usage", r.stdout.lower(), f"{rel} --help no imprimió usage:")
 
+    def test_emparejar_no_pierde_la_palabra_que_el_asr_no_oyo(self):
+        """El ASR se salta palabras (una preposición, una cifra, un nombre).
+        Esa palabra del guion sigue en la salida: toma el hueco entre sus
+        vecinas reconocidas y confianza 0, que dice "tiempo estimado"."""
+        import alinear as AL
+        w = [("del", 0.0, 0.2, 0.9), ("noventa", 0.2, 0.7, 0.9), ("ciento!", 1.1, 1.5, 0.8)]
+        emp = AL.emparejar(["del", "noventa", "por", "ciento"], w)
+        self.assertEqual([p[0] for p in emp], ["del", "noventa", "por", "ciento"])
+        self.assertEqual(emp[2], ("por", 0.7, 1.1, AL.CONFIANZA_ESTIMADA))
+        self.assertEqual(AL.CONFIANZA_ESTIMADA, 0.0)
+        # las reconocidas quedan como estaban
+        self.assertEqual([emp[0], emp[1], emp[3]],
+                         [("del", 0.0, 0.2, 0.9), ("noventa", 0.2, 0.7, 0.9), ("ciento", 1.1, 1.5, 0.8)])
+
+    def test_emparejar_reparte_el_hueco_entre_varias_y_en_los_bordes(self):
+        import alinear as AL
+        w = [("uno", 1.0, 1.2, 0.9), ("cuatro", 1.8, 2.0, 0.9)]
+        emp = AL.emparejar(["cero", "uno", "dos", "tres", "cuatro", "cinco"], w)
+        self.assertEqual([p[0] for p in emp], ["cero", "uno", "dos", "tres", "cuatro", "cinco"])
+        for real, esperado in zip(emp, [(1.0, 1.0), (1.0, 1.2), (1.2, 1.5), (1.5, 1.8), (1.8, 2.0), (2.0, 2.0)]):
+            self.assertAlmostEqual(real[1], esperado[0])
+            self.assertAlmostEqual(real[2], esperado[1])
+        self.assertEqual([p[3] for p in emp], [0.0, 0.9, 0.0, 0.0, 0.9, 0.0])
+        # los tiempos nunca retroceden
+        self.assertEqual([p[1] for p in emp], sorted(p[1] for p in emp))
+
+    def test_emparejar_cifra_leida_en_varias_palabras_no_parte_el_tramo_reconocido(self):
+        """"diecinueve mil" contra el "19000" del ASR: "diecinueve" conserva
+        el tramo medido tal cual (un tiempo medido nunca se parte) y "mil",
+        que antes se perdía, entra estimada en el hueco que sigue."""
+        import alinear as AL
+        w = [("casi", 0.0, 0.4, 0.9), ("19000", 0.5, 1.3, 0.7), ("pesos", 1.4, 1.8, 0.9)]
+        emp = AL.emparejar(["casi", "diecinueve", "mil", "pesos"], w)
+        self.assertEqual(emp, [("casi", 0.0, 0.4, 0.9), ("diecinueve", 0.5, 1.3, 0.7),
+                               ("mil", 1.3, 1.4, 0.0), ("pesos", 1.4, 1.8, 0.9)])
+
+    def test_emparejar_lo_reconocido_queda_identico_y_en_orden(self):
+        """La salida de antes es una subsecuencia exacta de la de ahora: lo
+        único nuevo son palabras estimadas (confianza 0) con fin >= inicio."""
+        import random
+        import alinear as AL
+        rnd, vocab = random.Random(7), ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete"]
+        def de_antes(guion, w):          # el emparejamiento sin las estimadas
+            return [p for p in AL.emparejar(guion, w) if p[3] > AL.CONFIANZA_ESTIMADA]
+        for _ in range(400):
+            guion = [rnd.choice(vocab) for _ in range(rnd.randint(1, 12))]
+            t, w = 0.0, []
+            for palabra in guion:
+                if rnd.random() < 0.25:
+                    continue                                   # el ASR no la oyó
+                texto = palabra if rnd.random() < 0.8 else rnd.choice(vocab + ["19000"])
+                ini = t + rnd.random() * 0.3
+                t = ini + 0.1 + rnd.random() * 0.4
+                w.append((texto, round(ini, 3), round(t, 3), 0.9))
+            emp = AL.emparejar(guion, w)
+            if not w:
+                self.assertEqual(emp, [])
+                continue
+            self.assertEqual([p[0] for p in emp], guion)
+            self.assertTrue(all(p[2] >= p[1] for p in emp), emp)
+            self.assertEqual([p[1] for p in emp], sorted(p[1] for p in emp))
+            medidas = [p[1:] for p in de_antes(guion, w)]
+            self.assertTrue(all(m in [x[1:] for x in w] for m in medidas), (guion, w, emp))
+
+    def test_emparejar_sin_nada_reconocido_no_inventa_tiempos(self):
+        import alinear as AL
+        self.assertEqual(AL.emparejar(["hola", "mundo"], []), [])
+        # y las palabras de más del ASR (muletillas) siguen sin entrar
+        emp = AL.emparejar(["hola", "mundo"], [("hola", 0.0, 0.3, 0.9), ("eh", 0.3, 0.5, 0.4),
+                                               ("mundo", 0.5, 0.9, 0.8)])
+        self.assertEqual(emp, [("hola", 0.0, 0.3, 0.9), ("mundo", 0.5, 0.9, 0.8)])
+
+    def test_alineacion_debil_cuenta_solo_las_palabras_reconocidas(self):
+        """Que ninguna palabra se pierda no puede tapar un guion que no es el
+        del audio: la cobertura se mide sobre lo que el ASR sí reconoció."""
+        import alinear as AL
+        emp = AL.emparejar(["uno", "dos", "tres", "cuatro", "cinco"], [("tres", 1.0, 1.4, 0.9)])
+        self.assertEqual(len(emp), 5)
+        self.assertEqual(AL.reconocidas(emp), 1)
+
+    def _alinear_con_asr_falso(self, guion, reconocido):
+        """La CLI entera (main) con el ASR sustituido: (rc, json escrito, stderr)."""
+        import contextlib
+        import io
+        from unittest import mock
+        import alinear as AL
+        with tempfile.TemporaryDirectory() as tmp:
+            voz, txt, out = (os.path.join(tmp, n) for n in ("voz.wav", "guion.txt", "voz.palabras.json"))
+            open(voz, "wb").close()
+            with open(txt, "w", encoding="utf-8") as fh:
+                fh.write(guion)
+            err = io.StringIO()
+            with mock.patch.object(AL, "transcribir_palabras", lambda *a, **k: reconocido), \
+                    mock.patch.object(sys, "argv", ["alinear.py", voz, txt, "-o", out, "--sin-refinar"]), \
+                    contextlib.redirect_stderr(err):
+                try:
+                    rc = AL.main()
+                except SystemExit as ex:
+                    rc = ex.code
+            datos = None
+            if os.path.exists(out):
+                with open(out, encoding="utf-8") as fh:
+                    datos = json.load(fh)
+            return rc, datos, err.getvalue()
+
+    def test_alinear_escribe_todas_las_palabras_del_guion_y_avisa_de_las_estimadas(self):
+        rc, datos, err = self._alinear_con_asr_falso(
+            "Bajó el noventa por ciento.",
+            [("bajó", 0.0, 0.3, 0.9), ("el", 0.3, 0.4, 0.9), ("noventa", 0.4, 0.9, 0.9),
+             ("ciento", 1.2, 1.6, 0.8)])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([p["texto"] for p in datos["palabras"]],
+                         ["Bajó", "el", "noventa", "por", "ciento."])
+        self.assertEqual(datos["n_palabras"], 5)
+        self.assertEqual(datos["palabras"][3],
+                         {"texto": "por", "inicio": 0.9, "fin": 1.2, "confianza": 0.0})
+        self.assertIn("1 palabras del guion sin reconocer", err)
+
+    def test_alinear_sigue_rechazando_un_guion_que_no_es_el_del_audio(self):
+        rc, datos, err = self._alinear_con_asr_falso(
+            "uno dos tres cuatro cinco seis", [("tres", 1.0, 1.4, 0.9), ("seis", 2.0, 2.4, 0.9)])
+        self.assertNotEqual(rc, 0)
+        self.assertIsNone(datos)
+        self.assertIn("alineacion debil (2/6", err)
+
     def test_pure_functions_importable_without_numpy_or_pil(self):
         import alinear as AL
         self.assertEqual(AL.normalizar_palabras("¡Hola, Vídeo 100%!"), ["hola", "video", "100"])

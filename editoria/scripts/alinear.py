@@ -16,7 +16,9 @@ Pipeline (igual que Skill-Editor-IA pero sin MMS_FA — el peso del modelo
 torchaudio no compensa para piezas tan cortas):
   1. ASR con timestamps por palabra (whisper.cpp > faster-whisper > openai-whisper).
   2. Emparejar cada palabra del guion con los segmentos reconocidos
-     (SequenceMatcher; tolera repeticiones y "noise" de Whisper).
+     (SequenceMatcher; tolera repeticiones y "noise" de Whisper). Ninguna
+     palabra del guion se pierde: la que el ASR no reconocio toma el hueco
+     entre sus vecinas, con confianza 0 (tiempo estimado).
   3. Refinar: si la palabra está en un tramo con energía muy baja (silencio),
      se ancla al vecino más cercano con energía alta.
   4. Salida JSON: {palabras: [{texto, inicio, fin, confianza}, ...]}
@@ -197,6 +199,17 @@ def _parsear_json_whisper(data: dict) -> list[tuple[str, float, float, float]]:
 
 # ───────────────────────── emparejamiento ─────────────────────────
 
+#: Confianza de una palabra del guion que el ASR no reconoció: su tiempo es
+#: una estimación entre sus vecinas, no una medida. Quien necesite tiempos
+#: medidos (una ancla de SFX, un corte) la distingue por este valor.
+CONFIANZA_ESTIMADA = 0.0
+
+
+def reconocidas(palabras: list[tuple[str, float, float, float]]) -> int:
+    """Cuántas palabras traen un tiempo medido por el ASR (no estimado)."""
+    return sum(1 for *_, prob in palabras if prob > CONFIANZA_ESTIMADA)
+
+
 def emparejar(guion: list[str], whisper: list[tuple[str, float, float, float]]
               ) -> list[tuple[str, float, float, float]]:
     """Empareja cada palabra del guion con un timestamp de Whisper.
@@ -204,25 +217,48 @@ def emparejar(guion: list[str], whisper: list[tuple[str, float, float, float]]
     Tolerancia: el guion y el reconocimiento pueden diferir en repeticiones,
     muletillas, números leídos como palabras y formato de comas/espacios.
     SequenceMatcher encuentra la subsecuencia común más larga.
+
+    Devuelve TODAS las palabras del guion, en su orden: un subtítulo armado
+    con esta salida dice lo que dice el guion. La palabra que el ASR no
+    reconoció ("por" en "noventa por ciento") toma, a partes iguales con las
+    que estén en su caso, el hueco entre sus vecinas reconocidas, y lleva
+    CONFIANZA_ESTIMADA. Un tiempo medido nunca se toca ni se parte: lo
+    reconocido sale igual con o sin las estimadas. Sin nada reconocido no
+    hay de dónde estimar: [].
     """
+    if not whisper:
+        return []
     texto_w = [normalizar_palabras(p)[0] if normalizar_palabras(p) else ""
                for p, *_ in whisper]
     norm_g = [normalizar_palabras(p)[0] if normalizar_palabras(p) else "" for p in guion]
     matcher = difflib.SequenceMatcher(a=norm_g, b=texto_w, autojunk=False)
-    out: list[tuple[str, float, float, float]] = []
+    tiempos: list[tuple[float, float, float] | None] = [None] * len(guion)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             for gi, wj in zip(range(i1, i2), range(j1, j2)):
-                p, ini, fin, prob = whisper[wj]
-                out.append((guion[gi], ini, fin, prob))
+                tiempos[gi] = whisper[wj][1:]
         elif tag == "replace":
             # Mismas posiciones temporales; repartir los timestamps reconocidos
-            n = min(i2 - i1, j2 - j1)
-            for k in range(n):
-                p, ini, fin, prob = whisper[j1 + k]
-                out.append((guion[i1 + k], ini, fin, prob))
-        # 'delete' (palabra del guion sin match) o 'insert' (palabra whisper sin guion) → se omiten
-    return out
+            for k in range(min(i2 - i1, j2 - j1)):
+                tiempos[i1 + k] = whisper[j1 + k][1:]
+        # 'insert' (palabra de Whisper que no está en el guion) → se omite;
+        # 'delete' (palabra del guion sin reconocer) y las que sobran de un
+        # 'replace' ("mil" en "diecinueve mil" contra "19000") → se estiman abajo
+    q, n = 0, len(guion)
+    while q < n:
+        if tiempos[q] is not None:
+            q += 1
+            continue
+        r = q
+        while r < n and tiempos[r] is None:
+            r += 1
+        izq = tiempos[q - 1][1] if q else whisper[0][1]
+        der = max(izq, tiempos[r][0] if r < n else whisper[-1][2])
+        paso = (der - izq) / (r - q)
+        for k in range(q, r):
+            tiempos[k] = (izq + paso * (k - q), izq + paso * (k - q + 1), CONFIANZA_ESTIMADA)
+        q = r
+    return [(palabra, *t) for palabra, t in zip(guion, tiempos)]
 
 
 # ───────────────────────── refinamiento por energía ─────────────────────────
@@ -350,9 +386,13 @@ def main() -> int:
 
     if guion_palabras is not None:
         emp = emparejar(guion_palabras, palabras)
-        if len(emp) < 0.5 * len(guion_palabras):
-            die(f"alineacion debil ({len(emp)}/{len(guion_palabras)} palabras del guion cubiertas); "
+        cubiertas = reconocidas(emp)
+        if cubiertas < 0.5 * len(guion_palabras):
+            die(f"alineacion debil ({cubiertas}/{len(guion_palabras)} palabras del guion cubiertas); "
                 "revisa guion/audio (Whisper no esta reconociendo el guion)")
+        if cubiertas < len(emp):
+            info(f"{len(emp) - cubiertas} palabras del guion sin reconocer: tiempo estimado "
+                 f"entre sus vecinas (confianza {CONFIANZA_ESTIMADA})")
         palabras = emp
 
     if not args.sin_refinar:
