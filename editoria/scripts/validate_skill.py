@@ -1003,9 +1003,9 @@ try:
                     d_.rectangle([70, 300 + round(_np.sin(i_ / 30 * 3)), 110, 310], fill=60)
             fr.append(_cuadro(dib))
         return _MA.metricas(_np.stack(fr), 30, t_)["densidad"]
-        casos["3 entradas = 3 eventos"] = abs(_entradas(3, 3.6) * 3.0 - 3) < 0.01
-        casos["solo respiración = 0 eventos"] = _entradas(0, 3.6) == 0
-        check(all(casos.values()), f"detector de pops calibrado ({casos})")
+    casos["3 entradas = 3 eventos"] = abs(_entradas(3, 3.6) * 3.0 - 3) < 0.01
+    casos["solo respiración = 0 eventos"] = _entradas(0, 3.6) == 0
+    check(all(casos.values()), f"detector de pops calibrado ({casos})")
 except ImportError:
     print("AVISO [no evaluado sin PIL/numpy]: detector de pops en frames sintéticos (5b)")
 except (Exception, SystemExit) as ex:
@@ -1453,8 +1453,6 @@ except (Exception, SystemExit) as ex:
 
 # 8. tests unitarios (scripts/_tests): estimación de voz, subtítulos por
 #    hablante, lectura de referencias, capítulos — los contratos de los módulos
-# 8. tests unitarios (scripts/_tests): estimación de voz, subtítulos por
-#    hablante, lectura de referencias, capítulos — los contratos de los módulos.
 #    La corrida va INSTRUMENTADA (scripts/_censo_clis.py): ademas de correr
 #    los tests, deja registrado que scripts se ejecutaron de verdad, que es
 #    lo que permite contrastar el mapa de CLIs verificadas con un HECHO y no

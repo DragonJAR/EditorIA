@@ -884,7 +884,7 @@ def titular(ctx,layer,t,lineas,ats,tam=120,cy=None,word_gap=36,line_gap=1.18,max
             pad = tam * 0.16 if kind in ("roja", "blanca") else 0.0
             if kind:
                 ctx.enfasis.append((x+ww/2, y+tam*0.62, ww))
-            at=ats[wi] if wi < len(ats) else ats[-1]+2*STAGGER*(wi-len(ats)+1); wi+=1   # palabras de más: siguen la cadencia
+            at=ats[wi] if wi < len(ats) else (ats[-1] if ats else 0)+2*STAGGER*(wi-len(ats)+1); wi+=1   # palabras de más: siguen la cadencia
             k=entra(t, at, "titular")
             if k>0:
                 sc=1+0.16*(1-k)
@@ -3383,7 +3383,7 @@ def sc_remate(ctx,e,t):
         # el markup * ~ ^ no cuenta como palabra (mismas reglas que titular)
         words+=[w for t_,_k in segmentos_resalte(ln) for w in t_.split(" ") if w]
     # flota muy lenta: dens 2.05 era el borde de banda del medidor
-    titular(ctx,layer,t,e["lineas"],ats,tam=ESCALA["titular"],cy=H*0.36+flota(t,ats[-1]+0.6,3,0.26))
+    titular(ctx,layer,t,e["lineas"],ats,tam=ESCALA["titular"],cy=H*0.36+flota(t,(ats[-1] if ats else 0)+0.6,3,0.26))
     g=e["at"]["gigante"]
     k=entra(t, g, "suave")   # pop→suave: menos arranques dens en el slam
     if k>0:
@@ -8204,7 +8204,7 @@ def preparar_escenas(ctx,plan):
             try:   # compone de verdad (escala_segura cachea por índice: no basta)
                 for t in (e["from"]+0.05,(e["from"]+e["to"])/2,e["to"]-0.05): pintar(ctx,e,t)
                 escala_segura(ctx,e,i)
-            except (KeyError,IndexError,TypeError) as ex:
+            except (KeyError,IndexError,TypeError,ValueError) as ex:
                 sys.exit(error_de_escena(e,i,ex))
     return escenas
 
