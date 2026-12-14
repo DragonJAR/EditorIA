@@ -2,6 +2,7 @@
 """Registro clone-on-demand de motores externos (manim / handraw / pintura-cpu)."""
 from __future__ import annotations
 
+import copy
 import os
 import subprocess
 import sys
@@ -43,6 +44,58 @@ class TestMotoresExternos(unittest.TestCase):
         self.assertIn("handraw-style", texto)
         self.assertIn("ATRIBUCIÓN OBLIGATORIA", texto)
         self.assertIn("rm -rf /tmp/handraw-style", texto)
+
+    def test_cada_motor_fija_un_commit_completo(self):
+        for m in ME.listar():
+            self.assertRegex(m.get("commit") or "", r"^[0-9a-f]{40}$", m["id"])
+
+    def test_validar_rechaza_motor_sin_commit_o_con_ref_movil(self):
+        """Una rama o un SHA corto no fijan nada: mañana apuntan a otro árbol."""
+        datos = copy.deepcopy(ME.cargar())
+        datos["motores"][0].pop("commit")
+        datos["motores"][1]["commit"] = "main"
+        datos["motores"][2]["commit"] = datos["motores"][2]["commit"][:7]
+        malos = [m for m in ME.validar(datos) if "'commit'" in m]
+        self.assertEqual(len(malos), 3, malos)
+        for motor, malo in zip(datos["motores"], malos):
+            self.assertTrue(malo.startswith(f"{motor['id']}:"), malo)
+
+    def test_receta_deja_el_clon_en_el_commit_antes_del_setup(self):
+        """El clon es --depth 1 (la punta de hoy); lo que se ejecuta es el
+        commit del registro, y se fija ANTES de instalar o usar nada."""
+        datos = ME.cargar()
+        for m in ME.listar(datos):
+            lineas = ME.receta(m["id"], datos).splitlines()
+            i = lineas.index(m["clon_tmp"])
+            self.assertEqual(lineas[i + 1], ME.fijar_commit(m))
+            self.assertIn(f"git -C {m['clone_root']} fetch", lineas[i + 1])
+            self.assertIn(f"origin {m['commit']}", lineas[i + 1])
+            self.assertIn("checkout -q --detach FETCH_HEAD", lineas[i + 1])
+            self.assertEqual(lineas[i + 2], m["setup"])
+
+    def test_si_el_commit_no_se_puede_fijar_no_queda_clon_que_ejecutar(self):
+        """La receta se pega en bloque: un `&&` solo corta su propia línea. Si
+        el repo ya no sirve el commit, el paso borra el clon (el `limpiar` del
+        motor) y el setup siguiente no encuentra código sin revisar."""
+        import shlex
+        import tempfile
+        for m in ME.listar():
+            self.assertTrue(ME.fijar_commit(m).endswith(f" || {m['limpiar']}"), m["id"])
+        with tempfile.TemporaryDirectory() as tmp:
+            clon = os.path.join(tmp, "clon")
+            subprocess.run(["git", "init", "-q", clon], check=True)
+            m = {"clone_root": clon, "commit": "0" * 40,
+                 "limpiar": f"rm -rf {shlex.quote(clon)}"}
+            r = subprocess.run(["sh", "-c", ME.fijar_commit(m)],
+                               capture_output=True, text=True, check=False)
+            self.assertFalse(os.path.exists(clon), r.stderr)
+
+    def test_validar_exige_que_clon_commit_y_limpieza_hablen_de_la_misma_carpeta(self):
+        datos = copy.deepcopy(ME.cargar())
+        datos["motores"][0]["clone_root"] = "/tmp/otra-carpeta"
+        malos = [m for m in ME.validar(datos) if "clone_root" in m]
+        self.assertEqual(len(malos), 1, malos)
+        self.assertTrue(malos[0].startswith(f"{datos['motores'][0]['id']}:"), malos)
 
     def test_aliases(self):
         self.assertEqual(ME.resolver("manimce"), "manim")

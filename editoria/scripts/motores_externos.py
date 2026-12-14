@@ -3,7 +3,8 @@
 
 NO es un catálogo paralelo. La elección del agente vive en repertorio.py
 (opciones `motor=tecnica`: manim, handraw-estilo, pintura-cpu). Este módulo
-PRODUCE: valida el JSON y `receta` imprime clone→setup→usar→rm en /tmp.
+PRODUCE: valida el JSON y `receta` imprime clone→commit→setup→usar→rm en /tmp.
+El clon queda en el `commit` del registro, no en la punta del día.
 
 Detalle: scripts/data/motores_externos.json
 Doctrina: references/motores-externos.md
@@ -19,10 +20,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATOS = os.path.join(BASE, "data", "motores_externos.json")
+#: Un SHA completo. Una rama, un tag o un SHA corto no fijan nada: mañana
+#: pueden apuntar a otro árbol.
+_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def cargar(ruta=DATOS):
@@ -89,6 +94,17 @@ def validar(datos=None):
                 malos.append(
                     "handraw-estilo: atribución debe citar yang0 y handraw-style"
                 )
+        if not _SHA.fullmatch(str(m.get("commit") or "")):
+            malos.append(
+                f"{mid}: 'commit' debe ser el SHA completo (40 hex) de la "
+                "versión revisada"
+            )
+        raiz = m.get("clone_root") or ""
+        if raiz and not all(raiz in (m.get(c) or "") for c in ("clon_tmp", "limpiar")):
+            malos.append(
+                f"{mid}: 'clone_root' debe ser la carpeta que 'clon_tmp' crea y "
+                "'limpiar' borra (el commit se fija ahí)"
+            )
         doc = m.get("doc") or ""
         if doc and not doc.startswith("references/"):
             malos.append(f"{mid}: doc debe vivir bajo references/")
@@ -103,8 +119,23 @@ def listar(datos=None):
     return list((datos or cargar()).get("motores", []))
 
 
+def fijar_commit(m):
+    """Deja el clon en el commit del registro, antes de instalar o usar nada.
+
+    `clon_tmp` es `--depth 1`: trae la punta de hoy, que no es lo que se
+    revisó al adoptar el motor. Se pide ese commit por su SHA (un fetch de
+    profundidad 1, no la historia). La receta se pega en bloque, y un `&&`
+    solo corta su propia línea: si el repo ya no sirve ese commit, el paso
+    borra el clon (el `limpiar` del motor), así el setup que viene después
+    no encuentra código sin revisar que instalar.
+    """
+    raiz, sha = m["clone_root"], m["commit"]
+    return (f"git -C {raiz} fetch -q --depth 1 origin {sha} && "
+            f"git -C {raiz} checkout -q --detach FETCH_HEAD || {m['limpiar']}")
+
+
 def receta(motor_id, datos=None):
-    """Comandos copiables: clone → setup → usar → limpiar."""
+    """Comandos copiables: clone → commit → setup → usar → limpiar."""
     datos = datos or cargar()
     mid = resolver(motor_id, datos)
     if not mid:
@@ -124,6 +155,7 @@ def receta(motor_id, datos=None):
         lineas.append(f"# ATRIBUCIÓN OBLIGATORIA: {m['atribucion']}")
     lineas.extend([
         m["clon_tmp"],
+        fijar_commit(m),
         m["setup"],
         m["usar"],
         m["limpiar"],
@@ -197,7 +229,7 @@ def main(argv=None):
     pl.add_argument("--json", action="store_true")
     pl.set_defaults(func=_cmd_listar)
 
-    pr = sub.add_parser("receta", help="Imprime clone→setup→usar→rm")
+    pr = sub.add_parser("receta", help="Imprime clone→commit→setup→usar→rm")
     pr.add_argument("--id", required=True, help="manim | handraw-estilo | pintura-cpu")
     pr.set_defaults(func=_cmd_receta)
 

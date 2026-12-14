@@ -4,6 +4,7 @@
   "reglas": [
     "Elegir con repertorio.py sugerir/resolver; este módulo solo PRODUCE la receta de clonado",
     "No vendorizar ni submodule; limpiar /tmp al terminar",
+    "Cada motor fija `commit` (SHA completo): la receta deja el clon ahí antes del setup. Subirlo es volver a leer el repo, no un cambio de rutina",
     "Declarar requisitos (Node, Manim, pip) en la primera respuesta si faltan (capacidades.md)",
     "No abrir menú A/B frente a canvas / remotion / hand-draw / dibujado: una sola superficie",
     "handraw-estilo: conservar atribución a yang0 + URL del repo en docs y entrega"
@@ -20,6 +21,7 @@
       "autor": "Yusuke Miyashita",
       "stack": ["Python 3", "manimce", "ffmpeg", "kokoro TTS opcional"],
       "clon_tmp": "git clone --depth 1 https://github.com/Yusuke710/manim-skill.git /tmp/manim-skill",
+      "commit": "a0048d9e265499038f34a9aa58ff16d306b5034c",
       "setup": "cd /tmp/manim-skill && (command -v uv >/dev/null && uv sync || pip install manim)  # declarar Manim CE si falta",
       "clone_root": "/tmp/manim-skill",
       "usar": "SESSION_DIR=\"${MANIM_SKILL_HOME:-$HOME/.manim-skill}/<slug>\"; mkdir -p \"$SESSION_DIR\" && cd \"$SESSION_DIR\" && # narración→TTS→script.py→manim→mux según skills/manim-skill/SKILL.md del clone",
@@ -41,6 +43,7 @@
       "autor": "yang0",
       "stack": ["prompts de estilo", "layouts SC/IG/SB", "generador de imagen del agente"],
       "clon_tmp": "git clone --depth 1 https://github.com/yang0/handraw-style.git /tmp/handraw-style",
+      "commit": "f7dc3d3c5f476562ce2f588ea8edcc84823217ac",
       "setup": "# leer STYLES.md / LAYOUTS.md del clone; no hay npm — es biblioteca de prompts",
       "clone_root": "/tmp/handraw-style",
       "usar": "# elegir estilo+layout+tema; generar still con la herramienta de imagen del agente; citar yang0",
@@ -62,6 +65,7 @@
       "autor": "cloveric",
       "stack": ["Python 3", "numpy", "Pillow"],
       "clon_tmp": "git clone --depth 1 https://github.com/cloveric/claude-drawing-skill.git /tmp/claude-drawing-skill",
+      "commit": "6af36dc717b63d6ddafb54d2eaa120cacd99ab4d",
       "setup": "pip install -r /tmp/claude-drawing-skill/requirements.txt",
       "clone_root": "/tmp/claude-drawing-skill",
       "usar": "cd /tmp/claude-drawing-skill && python3 examples/<estilo>.py out.png --stages stages/  # o API lib/; luego montar PNG/GIF en el EDL",
