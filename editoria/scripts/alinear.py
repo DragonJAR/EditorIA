@@ -89,7 +89,8 @@ def envolvente_db(audio: "np.ndarray", hop: int = SR // 100) -> "np.ndarray":
 # ───────────────────────── ASR (word-level) ─────────────────────────
 
 def _whisper_cli_palabras(wav: Path, modelo: str, idioma: str | None) -> list[tuple[str, float, float, float]]:
-    """whisper.cpp con --output-json y --word-tholds. Devuelve (texto, inicio, fin, prob)."""
+    """whisper.cpp con un segmento por palabra (-ml 1 -sow) en JSON completo
+    (-oj -ojf). Devuelve (texto, inicio, fin, prob)."""
     cli = shutil.which("whisper-cli") or shutil.which("whisper-cpp") or shutil.which("main")
     if not cli:
         return []
@@ -102,13 +103,17 @@ def _whisper_cli_palabras(wav: Path, modelo: str, idioma: str | None) -> list[tu
                 model_path = cand
                 break
     base = wav.parent / "out"
-    cmd = [cli, "-m", model_path, "-f", str(wav), "-oj", "-of", str(base),
-           "--no-prints", "--print-realtime", "false", "--print-progress", "false"]
+    # Los flags booleanos de whisper-cli no llevan valor: un "false" suelto se
+    # toma como archivo de entrada (y --print-realtime ya no existe).
+    cmd = [cli, "-m", model_path, "-f", str(wav), "-oj", "-ojf", "-of", str(base),
+           "-ml", "1", "-sow", "-np"]
     if idioma:
         cmd += ["-l", idioma]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     if proc.returncode != 0 or not (base.with_suffix(".json")).exists():
-        info(f"whisper.cpp fallo: {(proc.stderr or '').strip()[:200]}")
+        motivo = (proc.stderr or "").strip()[:200]
+        info(f"whisper.cpp fallo: {motivo}")
+        _ERRORES_ASR.append(("whisper.cpp", motivo))
         return []
     info(f"transcrito con whisper.cpp ({os.path.basename(model_path)})")
     return _parsear_json_whisper(json.loads((base.with_suffix(".json")).read_text(encoding="utf-8")))
@@ -183,6 +188,17 @@ def _parsear_json_whisper(data: dict) -> list[tuple[str, float, float, float]]:
     """whisper.cpp / openai-whisper JSON → [(texto, inicio, fin, prob), ...]."""
     out: list[tuple[str, float, float, float]] = []
     for seg in data.get("transcription", data.get("segments", [])):
+        if "words" not in seg and "offsets" in seg:
+            # whisper.cpp con -ml 1 -sow: el segmento ES la palabra, offsets en ms;
+            # la prob es la media de sus tokens, sin los especiales ([_BEG_], [_TT_...])
+            t = (seg.get("text") or "").strip()
+            if not t:
+                continue
+            ps = [float(tok.get("p") or 0.5) for tok in seg.get("tokens", [])
+                  if not str(tok.get("text", "")).startswith("[_")]
+            out.append((t, seg["offsets"]["from"] / 1000.0, seg["offsets"]["to"] / 1000.0,
+                        sum(ps) / len(ps) if ps else 0.5))
+            continue
         # openai-whisper: words[].word; whisper.cpp JSON usa "word" o "text" con timestamps propios
         for tok in seg.get("words", []):
             t = tok.get("word") or tok.get("text") or ""
