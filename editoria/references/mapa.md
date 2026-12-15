@@ -367,7 +367,7 @@ escribir es un tapón).
 | `scripts/render_plan.py` | motor de escenas: componer el video desde el plan. Ademas de las escenas, sabe la COHERENCIA de la pieza: la camara es UNA trayectoria declarada en el plan (`"camara"`, no se reinicia en cada corte), la barra de deplecion es de la PIEZA entera (`"deplecion"`, no de una escena) y las escenas que comparten plano declaran la misma `"zona"` (el contenido conserva su sitio). Las escenas nuevas (`frase`, `constancia`, `gauge` con `forma: "anillo"`) estan en `references/escenas.md` |
 | `scripts/voz_off.py` | la voz en off |
 | `scripts/voz_local.py` | la voz en off con la voz del sistema (sin API: maqueta) |
-| `scripts/musica.py` | musica y mezcla con ducking |
+| `scripts/musica.py` | musica, mezcla con ducking y arreglo por compases |
 | `scripts/auto_qa.py` | los defectos de maquina del render |
 | `scripts/medir_animacion.py` | los pops, los tirones y la coherencia de movimiento |
 | `scripts/qa_entrega.py` | la puerta: las ocho comprobaciones con plan (tres sin), un veredicto |
