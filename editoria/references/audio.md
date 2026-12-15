@@ -97,6 +97,12 @@ los campos `voz` del plan, en orden de escena, y **sin los tags de dirección**
 (`[slowly]`, `[calm]`…): esos no se dicen, y si quedaran en el guion
 `alinear.py` los contaría como palabras.
 
+La salida trae **todas** las palabras del guion. La que el ASR no reconoció
+(una preposición, una cifra dicha en dos palabras) toma el hueco entre sus
+vecinas y lleva `confianza` 0: un subtítulo armado con esas palabras dice lo
+que dice el guion, y quien necesite un tiempo medido (un ancla de SFX) lo
+distingue por esa confianza.
+
 ```
 python scripts/voz_off.py plan.json -o voz.mp3 --guion guion.txt
 ```
