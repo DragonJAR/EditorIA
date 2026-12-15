@@ -2,13 +2,16 @@
 """Tests for caption.py — speaker colors and phrase grouping rules.
 
 Covers: speaker prefixes ("ANA: ..."), grouping that never mixes speakers,
+the optional cut at sentence ends (--corte-oracion),
 negation and quantity kept with the following word (unless the word ends
 the sentence), speaker color assignment, and one ASS style per speaker.
 
 Run with: python3 -m unittest discover -s SKILL/scripts/_tests
 """
 
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -155,6 +158,77 @@ class TestAgrupacion(unittest.TestCase):
     def test_phrase_aware_conserva_hablante(self):
         cues = cap.phrase_aware([(0, 2, "uno dos tres cuatro", None, "ANA")], max_words=2)
         self.assertTrue(all(c[4] == "ANA" for c in cues))
+
+
+class TestCorteDeOracion(unittest.TestCase):
+    """--corte-oracion: un cue que junta el final de una oración con el
+    principio de la siguiente ("…en Kiev Era falso") se lee como una frase
+    que nadie dijo. Con la opción, cada oración abre su cue."""
+
+    DOS = "Pasó en Kiev. Era falso, y lo sabían todos."
+
+    def test_sin_la_opcion_el_agrupado_es_el_de_siempre(self):
+        cues = cap.agrupar_palabras(palabras(self.DOS))
+        self.assertEqual([c[2] for c in cues],
+                         ["Pasó en Kiev Era falso", "y lo sabían todos"])
+
+    def test_cada_oracion_abre_su_cue(self):
+        cues = cap.agrupar_palabras(palabras(self.DOS), oraciones=True)
+        self.assertEqual([c[2] for c in cues],
+                         ["Pasó en Kiev", "Era falso y lo sabían todos"])
+
+    def test_cierra_tambien_con_comillas_o_parentesis_tras_el_punto(self):
+        cues = cap.agrupar_palabras(palabras("dijo «no.» Luego siguió (así!) y ya"),
+                                    oraciones=True)
+        self.assertEqual([c[2] for c in cues], ["dijo no", "Luego siguió así", "y ya"])
+
+    def test_un_decimal_o_una_hora_no_cierran_oracion(self):
+        cues = cap.agrupar_palabras(palabras("subió 3.5 puntos a las 10:30 de hoy"),
+                                    max_words=8, oraciones=True)
+        self.assertEqual(len(cues), 1)
+
+    def test_oracion_de_una_palabra_tiene_cue_legible_y_tiempos_monotonos(self):
+        cues = cap.agrupar_palabras(palabras("No. Esto sigue aquí."), oraciones=True)
+        self.assertEqual([c[2] for c in cues], ["No", "Esto sigue aquí"])
+        self.assertGreaterEqual(cues[0][1] - cues[0][0], 0.3)
+        self.assertGreater(cues[1][0], cues[0][1])
+        # el karaoke sigue teniendo una duración por palabra
+        self.assertEqual([len(c[3]) for c in cues], [1, 3])
+
+    def test_convive_con_el_corte_de_escena_y_el_cambio_de_hablante(self):
+        ws = (palabras("Hola a todos. Hoy", "ANA", t0=0.0, paso=0.5)
+              + palabras("toca hablar. Claro", "LUIS", t0=2.0, paso=0.5))
+        cues = cap.agrupar_palabras(ws, max_words=6, cortes=(0.6,), oraciones=True)
+        self.assertEqual([(c[2], c[4]) for c in cues],
+                         [("Hola a", "ANA"), ("todos", "ANA"), ("Hoy", "ANA"),
+                          ("toca hablar", "LUIS"), ("Claro", "LUIS")])
+
+    def test_phrase_aware_tambien_corta_por_oracion(self):
+        cue = [(0, 4, "Pasó en Kiev. Era falso.")]
+        self.assertEqual([c[2] for c in cap.phrase_aware(cue)], ["Pasó en Kiev Era falso"])
+        self.assertEqual([c[2] for c in cap.phrase_aware(cue, oraciones=True)],
+                         ["Pasó en Kiev", "Era falso"])
+
+    def test_cli_con_palabras_escribe_un_srt_cortado_por_oracion(self):
+        """Ejecución real de la CLI: mismo JSON de palabras, con y sin la opción."""
+        script = os.path.join(os.path.dirname(HERE), "ffmpeg_tools", "caption.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            pal = os.path.join(tmp, "voz.palabras.json")
+            with open(pal, "w", encoding="utf-8") as fh:
+                json.dump([{"word": w[0], "start": w[1], "end": w[2]}
+                           for w in palabras(self.DOS)], fh, ensure_ascii=False)
+
+            def textos(*extra):
+                srt = os.path.join(tmp, "cues.srt")
+                r = subprocess.run([sys.executable, script, "--palabras", pal,
+                                    "--write-srt", srt, *extra],
+                                   capture_output=True, text=True, check=False)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return [c[2] for c in cap.parse_srt(srt)]
+
+            self.assertEqual(textos(), ["Pasó en Kiev Era falso", "y lo sabían todos"])
+            self.assertEqual(textos("--corte-oracion"),
+                             ["Pasó en Kiev", "Era falso y lo sabían todos"])
 
 
 if __name__ == "__main__":
