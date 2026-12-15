@@ -12,6 +12,10 @@ QUE PROTEGE
 2. `normalizar_para` usa el objetivo de la PLATAFORMA (tabla canonica
    `_delivery`): LUFS y techo de cada una.
 3. `mezclar_audio` normaliza al objetivo de la plataforma y lo DICE.
+4. La voz con picos LLEGA al objetivo. MEDIDO: loudnorm con linear=true se
+   cambia solo a modo dinamico cuando la ganancia llevaria el pico sobre el
+   techo (o el LRA pasa el objetivo, o mide 0). Le paso a 8 de 8 tomas
+   reales de voz, que salian entre -15.0 y -16.0 LUFS en vez de -14, sin aviso.
 
 Run with: python3 -m unittest discover -s SKILL/scripts/_tests
 """
@@ -30,7 +34,7 @@ for p in (SCRIPTS, TOOLS):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from loudness import measure, normalizar, normalizar_para  # noqa: E402
+from loudness import loudnorm_lineal, measure, normalizar, normalizar_para  # noqa: E402
 
 
 class TestTechoVerificado(unittest.TestCase):
@@ -96,6 +100,50 @@ class TestTechoVerificado(unittest.TestCase):
         techo = float(sp.get("tp", -1.0))
         self.assertLessEqual(float(res["input_tp"]), techo + 0.01,
                              "el resultado pasa el techo de la plataforma")
+
+
+
+class TestVozConPicos(unittest.TestCase):
+    """Cuando loudnorm no puede quedarse lineal, la voz igual llega al objetivo."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="loudness_picos_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_la_regla_de_ffmpeg(self):
+        """La misma regla que af_loudnorm.c (verificada contra ffmpeg 9.0)."""
+        def st(i, tp, lra, thresh=-30.0):
+            return {"input_i": str(i), "input_tp": str(tp), "input_lra": str(lra),
+                    "input_thresh": str(thresh)}
+        self.assertTrue(loudnorm_lineal(st(-17.0, -10.5, 3.5), -14.0, -1.5, 11.0))
+        # la ganancia (+14.8 dB) lleva el pico (-6.9) sobre el techo
+        self.assertFalse(loudnorm_lineal(st(-28.8, -6.9, 0.5), -14.0, -1.5, 11.0))
+        # LRA sobre el objetivo
+        self.assertFalse(loudnorm_lineal(st(-17.0, -10.5, 12.0), -14.0, -1.5, 11.0))
+        # LRA medido 0 (un tono): ffmpeg no lo acepta como medicion completa
+        self.assertFalse(loudnorm_lineal(st(-14.2, -10.5, 0.0), -14.0, -1.5, 11.0))
+
+    def test_voz_con_picos_llega_al_objetivo(self):
+        """Senal parecida a una voz grabada (frases fuertes y suaves, silabas,
+        chasquidos de 3 ms): la ganancia hasta -14 LUFS pasaria el techo. Con
+        loudnorm dinamico quedaba a -15.8 LUFS; ocho tomas reales de voz
+        quedaban entre -15.0 y -16.0."""
+        entrada = os.path.join(self.tmp, "voz.wav")
+        envolvente = ("if(lt(mod(t,0.25),0.003),4,0.3+0.7*abs(sin(2*PI*2*t)))"
+                      "*if(lt(mod(t,6),3),1,0.45)")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                        f"anoisesrc=c=pink:d=30:a=0.08:seed=7,volume='{envolvente}':eval=frame",
+                        "-ar", "48000", "-c:a", "pcm_s16le", entrada],
+                       check=True, capture_output=True, timeout=180)
+        self.assertFalse(loudnorm_lineal(measure(entrada, -14.0, -1.5, 11.0), -14.0, -1.5, 11.0),
+                         "la senal de prueba ya no fuerza el modo dinamico")
+        salida = os.path.join(self.tmp, "voz.m4a")
+        res = normalizar(entrada, salida, lufs=-14.0, tp=-1.5)
+        medido = float(res["input_i"])
+        self.assertLess(abs(medido + 14.0), 1.0,
+                        f"la voz quedo a {medido:.2f} LUFS y el objetivo es -14")
+        self.assertLessEqual(float(res["input_tp"]), -1.0 + 0.01,
+                             "el resultado pasa el techo")
 
 
 if __name__ == "__main__":

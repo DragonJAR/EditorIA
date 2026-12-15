@@ -15,7 +15,9 @@ de Windows/Remotion se omiten; el detalle completo vive en el ZIP original.
   calculada lleva el pico por encima de TP, ffmpeg pasa a modo dinámico
   **sin avisar** (solo aparece en el JSON como `normalization_type`).
   Receta segura: aplicar la ganancia con `volume` y un `alimiter` solo
-  para picos, en vez de confiar en el modo lineal.
+  para picos, en vez de confiar en el modo lineal. `loudness.py` la aplica
+  solo cuando la medición no deja a loudnorm quedarse lineal (la voz grabada
+  casi nunca lo deja: 8 de 8 tomas reales medidas).
 - **`apad` sin `whole_dur` no termina**: en una pasada a `-f null` genera
   audio infinito. Acotar siempre la duración.
 - **Umbral de voz relativo**: el umbral de silencio debe ser relativo al
