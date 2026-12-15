@@ -76,7 +76,7 @@ plan.json ──▶ render_plan.py ──▶ frames PNG ──▶ codificar_fram
   `scripts/ffmpeg_tools/verticalizar.py` (horizontal → vertical: crop, blur o
   cara, que sigue la cara con cámara de operador),
   `scripts/ffmpeg_tools/grade.py` (grade de marca para footage, `--to-sdr`
-  para HDR),
+  para HDR, `--auto` para corregir cada toma antes del grade),
   `scripts/ffmpeg_tools/artesanal.py` (acabado táctil: grano, papel, parpadeo —
   ver `references/dramaturgia.md`),
   `scripts/ffmpeg_tools/montaje.py` (navaja suiza de edición: unir, cortar,

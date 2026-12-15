@@ -56,7 +56,9 @@ lo que no existe**; se usa lo real, o se deja hueco.
 - **Color como pegamento**: el mismo grade en ambos lados del corte. Si la
   animación usa los colores del brand pack, el footage lleva ese grade antes del corte —
   nunca un salto de look. `scripts/ffmpeg_tools/grade.py` aplica el grade de
-  marca determinista (misma receta = mismo look).
+  marca determinista (misma receta = mismo look). Con tomas de luz distinta,
+  `--auto` corrige cada una antes (su propia LUT) para que el mismo look
+  caiga sobre la misma base.
 
 ### Capas de animación sobre footage (sin salir del plano real)
 
