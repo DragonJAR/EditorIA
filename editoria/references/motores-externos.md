@@ -29,7 +29,12 @@ se reabre un menú «anidoodle vs canvas» ni «huashu vs estilos-codigo».
 
 1. Elegir con `repertorio.py sugerir` / `resolver` (no con un menú aparte).
 2. **Declarar** requisitos si faltan (`capacidades.md`).
-3. `motores_externos.py receta --id …` imprime clone→setup→usar→rm.
+3. `motores_externos.py receta --id …` imprime clone→commit→setup→usar→rm.
+   El clon es `--depth 1` (la punta de hoy); la receta lo deja en el `commit`
+   del registro antes del setup, así lo que corre es lo que se leyó al
+   adoptar el motor. Si el repo ya no sirve ese commit, el paso borra el
+   clon y nada de lo que sigue se instala. Subir ese SHA es volver a leer
+   el repo.
 4. Montar el MP4/PNG/GIF resultante en el EDL / plan de la pieza.
 5. Limpiar `/tmp/<clone>`. No submodule. No vendorizar.
 6. Puerta: `qa_entrega.py`.
