@@ -80,8 +80,8 @@ python scripts/puntuar.py final.mp4 --ejes "1=4,2=4,4=4,5=4,7=4"
 1. **Recortar**: `-ss INICIO -to FIN -c copy` (rápido) o re-encode si el corte
    no cae en keyframe.
 2. **Verticalizar** un horizontal: `scripts/ffmpeg_tools/verticalizar.py`
-   (`--modo crop` con `--crop-y` para no decapitar al hablante, o `--modo blur`
-   para pillarbox vivo). Ver `scripts/ffmpeg_tools/verticalizar.py --help`
+   (`--modo cara` para que el recorte siga al hablante, `--modo crop` con
+   `--crop-y` para un recorte fijo, o `--modo blur` para pillarbox vivo). Ver `scripts/ffmpeg_tools/verticalizar.py --help`
    si se necesita control fino.
 3. **Subtítulos**: si se piden, palabra por palabra, en la banda central
    (nunca abajo: la UI de la plataforma los pisa — ver `checklist-qa.md`),

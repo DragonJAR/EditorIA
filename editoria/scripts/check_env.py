@@ -124,7 +124,9 @@ rep("python", ok_py,
 # pieza puede necesitar.
 LIBS_CRITICAS = {"PIL": "pillow", "numpy": "numpy"}
 LIBS_DECLARABLES = {"requests": ("requests", "voz y música IA (voz_off.py, musica.py gen)"),
-                    "faster_whisper": ("faster-whisper", "transcripción local en Python (alinear.py, transcribir.py)")}
+                    "faster_whisper": ("faster-whisper", "transcripción local en Python (alinear.py, transcribir.py)"),
+                    "cv2": ("opencv-python-headless", "reencuadre que sigue la cara (verticalizar.py --modo cara)"),
+                    "scipy": ("scipy", "trayectoria de cámara del reencuadre con cara (verticalizar.py --modo cara)")}
 print("== Librerías Python ==")
 for lib, pip in LIBS_CRITICAS.items():
     try:

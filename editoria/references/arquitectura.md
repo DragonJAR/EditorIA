@@ -73,7 +73,8 @@ plan.json ──▶ render_plan.py ──▶ frames PNG ──▶ codificar_fram
   `scripts/ffmpeg_tools/aplicar_edl.py` (aplica un EDL: corta y re-ensambla),
   `scripts/ffmpeg_tools/shorts_plan.py` (valida y ejecuta un shorts-plan.json),
   `scripts/ffmpeg_tools/thumbnail.py` (compone thumbnails con marca),
-  `scripts/ffmpeg_tools/verticalizar.py` (horizontal → vertical: crop o blur),
+  `scripts/ffmpeg_tools/verticalizar.py` (horizontal → vertical: crop, blur o
+  cara, que sigue la cara con cámara de operador),
   `scripts/ffmpeg_tools/grade.py` (grade de marca para footage, `--to-sdr`
   para HDR),
   `scripts/ffmpeg_tools/artesanal.py` (acabado táctil: grano, papel, parpadeo —
