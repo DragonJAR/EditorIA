@@ -31,7 +31,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ffmpeg_tools"))
-from _comun import (VF_RGB_A_BT709, acento_efectivo, codificar_frames,  # noqa: E402
+from _comun import (VF_RGB_A_BT709, acento_efectivo, asegurar_padre, codificar_frames,  # noqa: E402
                     die, info, probe, tokens_efectivos, TIPOS_MOTOR)
 
 
@@ -204,6 +204,9 @@ def main():
 
     if not os.path.exists(a.audio):
         sys.exit(f"ERROR: no existe {a.audio}")
+    # Antes del render (frames + ffmpeg): si la carpeta no existe, el fallo
+    # tiene que ser ahora, no despues de haber generado todos los png.
+    asegurar_padre(a.out)
     if a.modo == "audiograma":
         return audiograma(a)
     dur = probe(a.audio).get("duration") or 0

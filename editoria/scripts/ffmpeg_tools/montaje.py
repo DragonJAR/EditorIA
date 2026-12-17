@@ -73,11 +73,30 @@ def cmd_unir(a):
         for v in a.videos:
             inputs += ["-i", v]
         n = len(a.videos)
-        fc = "".join(f"[{i}:v]settb=AVTB,fps=30[{i}v];[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo[{i}a];" for i in range(n))
-        fc += "".join(f"[{i}v][{i}a]" for i in range(n))
-        fc += f"concat=n={n}:v=1:a=1[v][a]"
-        cmd = ffmpeg_base() + inputs + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]"]
-        cmd += _vargs(probe(a.videos[0]), a) + ["-c:a", "aac", "-b:a", "128k", out]
+        metas = [probe(v) for v in a.videos]
+        con_audio = [bool(m.get("audio")) for m in metas]
+        partes = []
+        for i, m in enumerate(metas):
+            partes.append(f"[{i}:v]settb=AVTB,fps=30[{i}v]")
+            if con_audio[i]:
+                partes.append(f"[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo[{i}a]")
+            elif any(con_audio):
+                # clip mudo en un join con audio: silencio de la misma duracion
+                dur = max(0.1, float(m.get("duration") or 0.1))
+                partes.append(
+                    f"anullsrc=r=48000:cl=stereo,atrim=0:{dur:.3f},"
+                    f"asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[{i}a]"
+                )
+        if any(con_audio):
+            fc = ";".join(partes) + ";" + "".join(f"[{i}v][{i}a]" for i in range(n))
+            fc += f"concat=n={n}:v=1:a=1[v][a]"
+            maps = ["-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
+        else:
+            fc = ";".join(partes) + ";" + "".join(f"[{i}v]" for i in range(n))
+            fc += f"concat=n={n}:v=1:a=0[v]"
+            maps = ["-map", "[v]", "-an"]
+        cmd = ffmpeg_base() + inputs + ["-filter_complex", fc] + maps
+        cmd += _vargs(metas[0], a) + [out]
         run(cmd)
     verify_output(out)
     info(f"OK {out} ({len(a.videos)} clips unidos)")

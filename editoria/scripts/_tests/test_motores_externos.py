@@ -139,6 +139,19 @@ class TestMotoresExternos(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("usage", r.stdout.lower())
 
+    def test_id_canonico_gana_al_alias_y_validar_rechaza_colision(self):
+        """A-01: un alias no puede tapar un id canónico y validar() lo detecta."""
+        datos = copy.deepcopy(ME.cargar())
+        datos["motores"][1]["aliases"] = [datos["motores"][0]["id"]]
+        self.assertEqual(ME.resolver(datos["motores"][0]["id"], datos), datos["motores"][0]["id"])
+        malos = ME.validar(datos)
+        self.assertTrue(any("choca con id" in m for m in malos), malos)
+
+    def test_datos_vacio_explicito_no_carga_disco(self):
+        """A-03: pasar datos={} no debe caer silenciosamente al JSON de disco."""
+        self.assertEqual(ME.listar({}), [])
+        self.assertIsNone(ME.resolver("manim", {}))
+
 
 if __name__ == "__main__":
     unittest.main()

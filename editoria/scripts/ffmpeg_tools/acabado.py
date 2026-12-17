@@ -32,8 +32,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, cfr_args, default_output, die, emit,  # noqa: E402
-                    ffmpeg_base, info, probe, run, verify_output, video_args)
+from _comun import (STATE, add_common, apply_common, asegurar_padre, cfr_args, default_output, die,
+                    display_size, emit, ffmpeg_base, info, probe, run, verify_output, video_args)
 
 BASE_LADO = 1080.0      # los radios y desplazamientos de esta guía se piensan a 1080 px de lado corto
 
@@ -85,7 +85,7 @@ def cadena_resplandor(w, h, radio_cerrado=4.0, radio_amplio=30.0, umbral=0.55, f
         die("--umbral debe estar entre 0 y 1 (sin incluir 1)", kind="input")
     e = escala(w, h)
     s1, s2 = max(0.5, radio_cerrado * e / 2), max(1.0, radio_amplio * e / 2)   # sigma = radio / 2
-    alto = f"curves=all='0/0 {umbral:g}/0 1/1'"                                   # solo pasan las luces
+    alto = "curves=all='0/0 1/1'" if umbral == 0.0 else f"curves=all='0/0 {umbral:g}/0 1/1'"   # solo pasan las luces
     return ["split=3[a][b][c]",
             f"[b]{alto},gblur=sigma={s1:.2f}[g1]",
             f"[c]{alto},gblur=sigma={s2:.2f}[g2]",
@@ -124,6 +124,8 @@ def filtro_crt(w, h, curvatura=0.12, barrido=0.25, **kw):
     """Tubo: barril (k negativo: sin esquinas negras), barrido, resplandor y viñeta."""
     if not 0.0 <= curvatura <= 0.4:
         die("--curvatura debe estar entre 0 y 0.4", kind="input")
+    if not 0.0 <= barrido <= 1.0:
+        die("--barrido debe estar entre 0 y 1", kind="input")
     pre = []
     if curvatura:
         pre.append(f"lenscorrection=k1=-{curvatura:g}:k2=-{curvatura:g}")
@@ -141,9 +143,12 @@ def aplicar(args, construir):
     v = meta.get("video")
     if not v:
         die("el input no tiene stream de video", kind="input")
-    w, h, fps = v.get("width") or 1080, v.get("height") or 1920, v.get("fps") or 30.0
+    w, h = display_size(v)
+    fps = v.get("fps") or 30.0
     vf = construir(w, h, fps)
     salida = args.output or default_output(args.input, args.op)
+    if not STATE.dry_run:
+        asegurar_padre(salida)
     cmd = ffmpeg_base() + ["-i", args.input, "-vf", vf, "-map", "0:v:0"]
     cmd += ["-map", "0:a:0", "-c:a", "copy"] if meta.get("audio") else ["-an"]
     cmd += video_args(meta, crf=args.crf) + cfr_args(meta) + [salida]

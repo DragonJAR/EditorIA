@@ -221,9 +221,9 @@ def herramientas(a, out, log, filas, muestras):
               open(palabras, "w", encoding="utf-8"))
     fotos = os.path.join(out, "fotos")
     os.makedirs(fotos, exist_ok=True)
-    src = Image.open(os.path.join(out, "foto_muestra.png"))
-    for i, caja in enumerate(((0, 0, 1200, 1400), (300, 100, 1800, 1100), (500, 300, 1300, 1400))):
-        src.crop(caja).save(os.path.join(fotos, f"{i + 1:02d}.png"))
+    with Image.open(os.path.join(out, "foto_muestra.png")) as src:
+        for i, caja in enumerate(((0, 0, 1200, 1400), (300, 100, 1800, 1100), (500, 300, 1300, 1400))):
+            src.crop(caja).save(os.path.join(fotos, f"{i + 1:02d}.png"))
 
     for f in a.formatos:
         tam = ["--tamano", FORMATOS[f]]

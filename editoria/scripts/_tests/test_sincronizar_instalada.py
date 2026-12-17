@@ -12,17 +12,22 @@ mienten.
 Run with: python3 -m unittest discover -s SKILL/scripts/_tests
 """
 
+import errno
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 BASE = os.path.dirname(SCRIPTS)
 HERRAMIENTA = os.path.join(SCRIPTS, "sincronizar_instalada.py")
+sys.path.insert(0, SCRIPTS)
+import sincronizar_instalada as S  # noqa: E402
 
 
 def _copia_skill(destino):
@@ -269,6 +274,127 @@ class TestSincronizarInstalada(unittest.TestCase):
             capture_output=True, text=True, timeout=300, cwd=skill)
         self.assertIn("la copia coincide con lo publicado", r.stdout,
                       f"despues de sincronizar, la copia coincide del todo:\n{r.stdout}")
+
+    def test_check_devuelve_uno_si_head_difiere_y_no_escribe(self):
+        repo = os.path.join(self.dir, "repo_check")
+        skill = os.path.join(repo, "editoria")
+        _copia_skill(skill)
+        subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
+        subprocess.run(["git", "-C", repo, "config", "user.email", "test@local"], check=True)
+        subprocess.run(["git", "-C", repo, "config", "user.name", "test"], check=True)
+        subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
+        subprocess.run(["git", "-C", repo, "commit", "-q", "-m", "publicado"], check=True)
+        personalizado = os.path.join(self.destino, "editoria", "SKILL.md")
+        with open(personalizado, "w", encoding="utf-8") as f:
+            f.write("personalizacion del usuario\n")
+        r = subprocess.run(
+            [sys.executable, os.path.join(skill, "scripts", "sincronizar_instalada.py"),
+             "--destino", self.destino, "--check"],
+            capture_output=True, text=True, timeout=300, cwd=skill)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("distinto", r.stdout)
+        with open(personalizado, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "personalizacion del usuario\n")
+
+    def test_exportacion_head_fallida_no_es_exito(self):
+        salida = io.StringIO()
+        with mock.patch.object(S, "_raiz_git", return_value=self.dir), \
+                mock.patch.object(S, "_exportar_head", return_value=None), \
+                mock.patch.object(S.sys, "argv", [HERRAMIENTA, "--destino", self.destino,
+                                                 "--check"]), \
+                mock.patch.object(S.sys, "stdout", salida):
+            self.assertEqual(S.main(), 2)
+        self.assertIn("no se pudo exportar HEAD", salida.getvalue())
+
+    def test_publicacion_nativa_deja_anterior_en_staging(self):
+        head = os.path.join(self.dir, "head")
+        os.makedirs(head)
+        with open(os.path.join(head, "nuevo.txt"), "w", encoding="utf-8") as f:
+            f.write("nuevo")
+        copia = os.path.join(self.destino, "editoria")
+        anterior = os.path.join(copia, "SKILL.md")
+        with open(anterior, encoding="utf-8") as f:
+            contenido = f.read()
+        staging = []
+
+        def swap(src, dst, flags):
+            self.assertEqual(os.path.basename(src), os.path.basename(copia))
+            self.assertEqual(dst, copia)
+            self.assertEqual(flags, S.os.RENAME_SWAP)
+            with open(os.path.join(src, "nuevo.txt"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "nuevo")
+            staging.append(os.path.dirname(src))
+            # RENAME_SWAP intercambia ambos árboles: el anterior queda en src.
+            en_transito = src + ".nueva"
+            S.os.replace(src, en_transito)
+            S.os.replace(dst, src)
+            S.os.replace(en_transito, dst)
+            with open(os.path.join(src, "SKILL.md"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), contenido)
+
+        with mock.patch.object(S.os, "renamex_np", create=True, side_effect=swap), \
+                mock.patch.object(S.os, "RENAME_SWAP", 2, create=True):
+            S._publicar(head, copia)
+        self.assertTrue(os.path.isfile(os.path.join(copia, "nuevo.txt")))
+        self.assertEqual(len(staging), 1)
+        self.assertFalse(os.path.exists(staging[0]))
+
+    def test_fallo_de_copia_no_toca_la_copia_instalada(self):
+        head = os.path.join(self.dir, "head")
+        os.makedirs(head)
+        with open(os.path.join(head, "nuevo.txt"), "w", encoding="utf-8") as f:
+            f.write("nuevo")
+        with mock.patch.object(S.shutil, "copytree", side_effect=OSError("disco lleno")):
+            with self.assertRaises(OSError):
+                S._publicar(head, os.path.join(self.destino, "editoria"))
+        with open(os.path.join(self.destino, "editoria", "SKILL.md"), encoding="utf-8") as f:
+            self.assertIn("EditorIA", f.read())
+        self.assertFalse(os.path.exists(os.path.join(self.destino, "editoria", "nuevo.txt")))
+
+    def test_fallo_de_publicacion_restaura_el_arbol_anterior(self):
+        head = os.path.join(self.dir, "head")
+        os.makedirs(head)
+        with open(os.path.join(head, "nuevo.txt"), "w", encoding="utf-8") as f:
+            f.write("nuevo")
+        copia = os.path.join(self.destino, "editoria")
+        anterior = os.path.join(copia, "SKILL.md")
+        with open(anterior, encoding="utf-8") as f:
+            contenido = f.read()
+        real_replace = S.os.replace
+        llamadas = []
+
+        def fallar_entrada(src, dst):
+            llamadas.append((src, dst))
+            if len(llamadas) == 2:
+                raise OSError("publicacion fallida")
+            return real_replace(src, dst)
+
+        with mock.patch.object(S.os, "replace", side_effect=fallar_entrada), \
+                mock.patch.object(S.os, "renamex_np", create=True,
+                                  side_effect=OSError(errno.ENOTSUP, "swap no disponible")):
+            with self.assertRaises(OSError):
+                S._publicar(head, copia)
+        self.assertEqual(len(llamadas), 3, "debe respaldar, fallar y restaurar")
+        self.assertEqual(llamadas[0][1], copia + ".anterior")
+        self.assertEqual(llamadas[1][1], copia)
+        self.assertEqual(llamadas[2], (copia + ".anterior", copia))
+        with open(anterior, encoding="utf-8") as f:
+            self.assertEqual(f.read(), contenido)
+        self.assertFalse(os.path.exists(os.path.join(copia, "nuevo.txt")))
+        self.assertFalse(os.path.exists(copia + ".anterior"))
+
+    def test_publicacion_reemplaza_arbol_completo(self):
+        head = os.path.join(self.dir, "head")
+        os.makedirs(head)
+        with open(os.path.join(head, "nuevo.txt"), "w", encoding="utf-8") as f:
+            f.write("nuevo")
+        sobrante = os.path.join(self.destino, "editoria", "sobrante.txt")
+        with open(sobrante, "w", encoding="utf-8") as f:
+            f.write("viejo")
+        S._publicar(head, os.path.join(self.destino, "editoria"))
+        self.assertTrue(os.path.isfile(os.path.join(self.destino, "editoria", "nuevo.txt")))
+        self.assertFalse(os.path.exists(sobrante))
+        self.assertFalse(os.path.exists(os.path.join(self.destino, "editoria.anterior")))
 
 
 if __name__ == "__main__":

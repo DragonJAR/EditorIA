@@ -41,6 +41,7 @@ Uso:
 """
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -310,7 +311,7 @@ def _escribe_plan(ruta, beats, titulo, lema, marca, nombres, total, pack, boton,
         "lema": lema_final,
         "boton": boton,
         "at": {"lema": round(ultima + 0.05, 3), "boton": round(ultima + 1.6, 3)},
-        "voz": f"{marca}. Seguridad ofensiva.",
+        "voz": f"{marca}. {lema_final}".strip(),
     })
     plan = {
         "brand": pack,
@@ -372,6 +373,10 @@ def main():
     if a.desde is not None and a.hasta is None or a.hasta is not None and a.desde is None:
         print("ERROR: --desde y --hasta van juntos", file=sys.stderr)
         return 2
+    if not _tramo_valido(0.0, a.duracion):
+        print(f"ERROR: --duracion debe ser finita y mayor que la disolvencia "
+              f"({XFADE}s); recibido {a.duracion}", file=sys.stderr)
+        return 2
 
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -395,7 +400,7 @@ def main():
                 print(f"ERROR: no existe --apertura: {a.apertura}", file=sys.stderr)
                 return 2
             ini, fin = 0.0, min(APERTURA, _dur(a.apertura))
-            if fin - ini <= XFADE:
+            if not _tramo_valido(ini, fin):
                 print(f"ERROR: --apertura demasiado corto ({fin - ini:.2f}s <= {XFADE}s)", file=sys.stderr)
                 return 2
             ruta = _recorta(a.apertura, ini, fin, os.path.join(tmp, "apertura.mp4"), a.fps)
@@ -414,6 +419,11 @@ def main():
                       f"momento (ni plan ni medicion). Se usan los primeros "
                       f"{a.duracion:.1f} s.", file=sys.stderr)
                 ini, fin, origen = 0.0, a.duracion, "por defecto"
+            if not _tramo_valido(ini, fin):
+                print(f"ERROR: el tramo de {os.path.basename(v)} dura "
+                      f"{float(fin) - float(ini):.2f}s <= {XFADE}s; el xfade no cabe",
+                      file=sys.stderr)
+                return 2
             ruta = _recorta(v, ini, fin, os.path.join(tmp, f"{i:02d}.mp4"), a.fps)
             segmentos.append({"ruta": ruta, "dur": fin - ini})
             nombres.append(_nombre_de(v, i, marca))
@@ -424,6 +434,10 @@ def main():
         if a.cierre:
             dur_c = _dur(a.cierre)
             ini_c = max(0.0, dur_c - CIERRE)
+            if not _tramo_valido(ini_c, dur_c):
+                print(f"ERROR: --cierre demasiado corto ({dur_c - ini_c:.2f}s <= {XFADE}s)",
+                      file=sys.stderr)
+                return 2
             ruta = _recorta(a.cierre, ini_c, dur_c, os.path.join(tmp, "cierre.mp4"), a.fps)
             segmentos.append({"ruta": ruta, "dur": dur_c - ini_c})
         else:
@@ -457,6 +471,15 @@ def main():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return 0
+
+
+def _tramo_valido(ini, fin):
+    """Un tramo cabe en el xfade solo si dura mas que la disolvencia."""
+    try:
+        d = float(fin) - float(ini)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(d) and d > XFADE
 
 
 def _dur(video):

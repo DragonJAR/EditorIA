@@ -393,7 +393,7 @@ class TestDemoVisualCatalogo(unittest.TestCase):
 
     def test_demo_de_cubre_todo_el_catalogo(self):
         ops = REP.catalogo_opciones()
-        self.assertEqual(len(ops), 128)
+        self.assertEqual(len(ops), 140)
         vias = set()
         for oid, o in ops.items():
             d = REP.demo_de(o)
@@ -408,6 +408,82 @@ class TestDemoVisualCatalogo(unittest.TestCase):
         d = REP.demo_de(REP.resolver("orbit"))
         self.assertEqual(d["via"], "escena")
         self.assertEqual(d["tipo"], "orbita")
+
+
+class TestRegresionesAud03(unittest.TestCase):
+    """Regresiones de AUD-03 (FIX-01)."""
+
+    def test_validar_conteo_cero_y_no_numerico(self):
+        """A-02: conteo=0 con elementos o conteo no numérico reportan error sin crashear."""
+        malos_str = REP.validar(efectos={"efectos": [], "conteo": "abc"})
+        self.assertTrue(any("conteo inválido" in m for m in malos_str), malos_str)
+        malos_cero = REP.validar(
+            efectos={"efectos": [{"id": "fx1", "intenciones": ["gancho"],
+                                  "ocasion": "x", "no_usar": "y", "adaptar": "z"}],
+                     "conteo": 0}
+        )
+        self.assertTrue(any("efectos: conteo=0" in m for m in malos_cero), malos_cero)
+
+    def test_datos_vacio_explicito_no_carga_disco(self):
+        """A-03: pasar datos={} no debe cargar repertorio.json de disco."""
+        self.assertEqual(REP.familias({}), {})
+        self.assertEqual(REP.alias_escenas({}), {})
+
+    def test_resolver_incluye_aliases_y_keywords(self):
+        """B-08: resolver() usa el mismo constructor que opciones() e incluye aliases/keywords."""
+        for oid in ("orbit", "offset-delay", "cap-rail-karaoke"):
+            res = REP.resolver(oid)
+            self.assertIn("aliases", res, oid)
+            self.assertIn("keywords", res, oid)
+
+    def test_cli_errores_van_a_stderr(self):
+        """B-08: errores de argumentos/validación en sugerir van a stderr, no stdout."""
+        r = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "repertorio.py"), "sugerir"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("ERROR:", r.stderr)
+
+
+class TestRegresionesFixAnim01(unittest.TestCase):
+    """Regresiones de FIX-ANIM-01: todas las animaciones/acabados nativos son descubribles."""
+
+    NUEVAS = (
+        "dibujado", "acabado-escalonado", "acabado-pixelar", "acabado-vhs",
+        "acabado-crt", "acabado-resplandor", "acabado-aberracion", "artesanal",
+        "audio-viz", "speedramp", "verticalizar-cara", "film-marca",
+    )
+
+    def test_todas_las_tecnicas_nativas_se_resuelven_y_apuntan_a_ref_existente(self):
+        self.assertEqual(REP.validar(), [])
+        for tid in self.NUEVAS:
+            res = REP.resolver(tid)
+            self.assertIsNotNone(res, tid)
+            self.assertEqual(res["id"], tid)
+            self.assertEqual(res["motor"], REP.MOTOR_TECNICA)
+            ref = res["producir"].split("·")[-1].strip()
+            self.assertTrue(
+                os.path.isfile(os.path.join(os.path.dirname(SCRIPTS), ref)),
+                f"{tid} apunta a referencia inexistente: {ref}",
+            )
+
+    def test_aliases_y_sugerir_pedido_encuentran_las_nuevas_opciones(self):
+        for alias, canon in (
+            ("vhs", "acabado-vhs"),
+            ("crt", "acabado-crt"),
+            ("pixel-art", "acabado-pixelar"),
+            ("rotoscopia", "dibujado"),
+            ("audio_viz", "audio-viz"),
+            ("camara-operador", "verticalizar-cara"),
+            ("film-16-9", "film-marca"),
+        ):
+            self.assertEqual(REP.resolver(alias)["id"], canon, alias)
+        hits_art = REP.sugerir_pedido("acabado artesanal grano de pelicula textura de papel")
+        self.assertTrue(any(h["id"] == "artesanal" for h in hits_art), hits_art)
+        hits_vhs = REP.sugerir_pedido("efecto cinta vhs analogico")
+        self.assertTrue(any(h["id"] == "acabado-vhs" for h in hits_vhs), hits_vhs)
 
 
 if __name__ == "__main__":

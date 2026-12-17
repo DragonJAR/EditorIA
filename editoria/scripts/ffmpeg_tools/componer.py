@@ -52,7 +52,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, die, emit, ffmpeg_base, info,
+from _comun import (STATE, add_common, apply_common, asegurar_padre, die, emit, ffmpeg_base, info,
                     probe, run, verify_output, x264_args)
 
 #: La mascara del desenfoque sale del ALFA de la capa. Estos numeros son los
@@ -91,8 +91,8 @@ def _tiene_alfa(ruta):
     """
     try:
         r = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=pix_fmt:stream_tags=alpha_mode",
+            [shutil.which("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=pix_fmt:stream_tags=alpha_mode,ALPHA_MODE",
              "-of", "default=nw=1", ruta],
             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
@@ -352,7 +352,8 @@ def componer(base, capa, salida, audio=None, velo="auto", fps=24,
             fc += "[campo][ov]overlay=0:0:format=auto[ov2];"
             fc += "[ov2]format=yuv420p[v]"
         else:
-            # A SANGRE: el video ocupa el cuadro y la tipografia va encima.
+            # A SANGRE: el video ocupa el cuadro, el velo oscurece el fondo y
+            # la tipografia va ENCIMA (mismo orden de capas que en --marco).
             fc = ("[0:v]split=2[sh][fb];"
                   f"[fb]boxblur=luma_radius={RADIO_FONDO}:luma_power=2,"
                   "eq=saturation=0.40:brightness=-0.20:contrast=0.9[bl];"
@@ -360,12 +361,12 @@ def componer(base, capa, salida, audio=None, velo="auto", fps=24,
                   "[ovs]format=rgba,alphaextract,format=gray[al];"
                   f"[al]boxblur=luma_radius={RADIO_MASCARA}:luma_power=2[ab];"
                   + cadena_mascara() +
-                  "[sh][bl][mk]maskedmerge[mm];"
-                  "[mm][ov]overlay=0:0:format=auto[ov2]")
+                  "[sh][bl][mk]maskedmerge[mm];")
             if i_velo is not None:
-                fc += f";[ov2][{i_velo}:v]overlay=0:0:format=auto,format=yuv420p[v]"
+                fc += (f"[mm][{i_velo}:v]overlay=0:0:format=auto[mmv];"
+                       "[mmv][ov]overlay=0:0:format=auto,format=yuv420p[v]")
             else:
-                fc += ";[ov2]format=yuv420p[v]"
+                fc += "[mm][ov]overlay=0:0:format=auto,format=yuv420p[v]"
 
         mapa = ["-map", "[v]"]
         if audio:
@@ -387,6 +388,8 @@ def componer(base, capa, salida, audio=None, velo="auto", fps=24,
             # que esta herramienta reemplaza lo:"-ar 48000" a mano.
             cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
         cmd += [salida]
+        if not STATE.dry_run:
+            asegurar_padre(salida)
         run(cmd)
     finally:
         # el velo generado y la mascara son de trabajo: no se quedan junto a la pieza

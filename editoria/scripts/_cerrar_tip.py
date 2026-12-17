@@ -44,6 +44,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -83,6 +84,70 @@ def _git(raiz, *args, timeout=120):
         return 3, "", f"no se pudo ejecutar git: {ex}"
 
 
+def _indice_script(argv):
+    """Indice del script que ejecuta Python; ValueError si no ejecuta uno."""
+    if not argv or not re.match(r"^python(?:w)?(?:\d+(?:\.\d+)*)?(?:\.exe)?$",
+                               os.path.basename(argv[0]), re.I):
+        raise ValueError("no es python")
+    con_valor = {"-W", "-X", "--check-hash-based-pycs"}
+    sin_valor = {"-b", "-B", "-d", "-E", "-h", "-i", "-I", "-O", "-OO",
+                 "-P", "-q", "-s", "-S", "-u", "-v", "-V", "-x"}
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("-", "-h", "--help", "-V", "--version"):
+            raise ValueError("no ejecuta script")
+        if arg == "--":
+            script = argv[i + 1] if i + 1 < len(argv) else None
+            return i + 1 if script and script != "-" else None
+        if arg.startswith(("-c", "-m")):
+            raise ValueError("no ejecuta script")
+        if arg in con_valor:
+            if i + 1 >= len(argv):
+                raise ValueError("opcion sin valor")
+            i += 2
+            continue
+        if arg in sin_valor:
+            i += 1
+            continue
+        if arg.startswith(("-W", "-X", "--check-hash-based-pycs=")):
+            i += 1
+            continue
+        if len(arg) > 2 and arg.startswith("-") and \
+                all(c in "bBdEiIOPqsSuvxO" for c in arg[1:]):
+            i += 1
+            continue
+        if arg.startswith("-"):
+            raise ValueError("opcion desconocida")
+        return i
+    raise ValueError("sin script")
+
+
+def _script_python(argv):
+    """El script ejecutado por Python, o None si es otro modo de ejecucion."""
+    try:
+        i = _indice_script(argv)
+        return argv[i] if i is not None else None
+    except ValueError:
+        return None
+
+
+def _ruta_script_ps(argv):
+    """Ruta del script; reconstruye espacios perdidos por el `ps` de macOS."""
+    try:
+        i = _indice_script(argv)
+    except ValueError:
+        return None
+    if i is None:
+        return None
+    for fin in (j for j in range(i + 1, len(argv) + 1)
+                if argv[j - 1].endswith("validate_skill.py")):
+        ruta = " ".join(argv[i:fin])
+        if os.path.isfile(ruta):
+            return ruta
+    return None
+
+
 def _puertas_vivas():
     """Los PIDs de las puertas REALES que hay corriendo ahora (o []).
 
@@ -94,16 +159,18 @@ def _puertas_vivas():
     de puerta. El mismo olor de toda la noche: un detector que se dispara por
     lo que PARECE en vez de por lo que ES.
 
-    Ahora se mira `ps`: cuenta solo lo que es un interprete de python con el
-    script como ARGUMENTO (y ese fichero existe). Un shell tiene comm=bash, un
-    grep comm=grep, un tail comm=tail: ninguno es una puerta.
+    Ahora se mira `ps`: cuenta solo lo que es un interprete de python que
+    ejecuta el script como ARGUMENTO (y ese fichero existe). Los flags de la
+    puerta se permiten; `-c` y `-m` no ejecutan el script. Un shell tiene
+    comm=bash, un grep comm=grep, un tail comm=tail: ninguno es una puerta.
 
     La puerta que nos ha lanzo (nuestra ancestra) NO cuenta: somos parte de
     ella, no una medicion en paralelo. Las ajenas si: dos sesiones midiendo a
     la vez se pisan.
     """
+    comando = ["ps", "-eo", "pid=,comm=,args="]
     try:
-        r = subprocess.run(["ps", "-eo", "pid=,comm=,args="],
+        r = subprocess.run(comando,
                            capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -113,14 +180,14 @@ def _puertas_vivas():
         partes = linea.strip().split(None, 2)
         if len(partes) < 3:
             continue
-        pid_s, comm, args = partes
-        if "python" not in comm.lower():
-            continue                      # un shell no es una puerta
-        tokens = args.split()
-        if not tokens or not tokens[-1].endswith("validate_skill.py"):
-            continue                      # el script tiene que ser el argumento
-        if not os.path.exists(tokens[-1]):
-            continue                      # y ese argumento tiene que existir
+        pid_s, _comm, args = partes
+        try:
+            argv = shlex.split(args)
+        except ValueError:
+            continue
+        script = _ruta_script_ps(argv)
+        if not script:
+            continue                      # el script ejecutado es la puerta
         try:
             pid = int(pid_s)
         except ValueError:

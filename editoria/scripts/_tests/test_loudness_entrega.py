@@ -34,7 +34,9 @@ for p in (SCRIPTS, TOOLS):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from loudness import loudnorm_lineal, measure, normalizar, normalizar_para  # noqa: E402
+from loudness import (  # noqa: E402
+    loudnorm_lineal, measure, medicion_incompleta, normalizar, normalizar_para,
+)
 
 
 class TestTechoVerificado(unittest.TestCase):
@@ -123,6 +125,24 @@ class TestVozConPicos(unittest.TestCase):
         # LRA medido 0 (un tono): ffmpeg no lo acepta como medicion completa
         self.assertFalse(loudnorm_lineal(st(-14.2, -10.5, 0.0), -14.0, -1.5, 11.0))
 
+    def test_medicion_incompleta_no_aplica_ganancia_basura(self):
+        """Sentinels I=0/TP=99/thresh=-70: die, nunca ganancia lufs-0 = -14 dB."""
+        def st(i, tp, lra, thresh=-30.0):
+            return {"input_i": str(i), "input_tp": str(tp), "input_lra": str(lra),
+                    "input_thresh": str(thresh), "target_offset": "0.0", "silent": False}
+        self.assertTrue(medicion_incompleta(st(0, 99, 0, -70)))
+        self.assertTrue(medicion_incompleta(st(0, -3, 5, -30)))
+        self.assertFalse(medicion_incompleta(st(-14.2, -10.5, 0.0)))  # tono real, LRA 0
+        self.assertFalse(medicion_incompleta(st(-18.0, -2.0, 8.0)))
+        out = os.path.join(self.tmp, "no_debe_existir.m4a")
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            normalizar("/dev/null", out, stats=st(0, 99, 0, -70))
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("incompleta", err.getvalue().lower())
+
     def test_voz_con_picos_llega_al_objetivo(self):
         """Senal parecida a una voz grabada (frases fuertes y suaves, silabas,
         chasquidos de 3 ms): la ganancia hasta -14 LUFS pasaria el techo. Con
@@ -144,6 +164,33 @@ class TestVozConPicos(unittest.TestCase):
                         f"la voz quedo a {medido:.2f} LUFS y el objetivo es -14")
         self.assertLessEqual(float(res["input_tp"]), -1.0 + 0.01,
                              "el resultado pasa el techo")
+
+
+class TestRegresionFix03Hermano(unittest.TestCase):
+    """Regresiones FIX-03 de módulos hermanos (misma oleada; un solo archivo de test)."""
+
+    def test_shorts_plan_hook_usa_primer_cronologico(self):
+        import shorts_plan as SP
+        plan = {
+            "fuente": "x.mp4",
+            "segmentos": [
+                {"id": "cuerpo", "from": 45.0, "to": 75.0},
+                {"id": "hook", "from": 12.5, "to": 18.0, "hook_overlay": "HOLA"},
+            ],
+        }
+        errores, avisos, _ = SP.validar(plan, dur_fuente=100.0)
+        self.assertEqual(errores, [])
+        self.assertTrue(any("hook dura" in a for a in avisos), avisos)
+
+    def test_variantes_medir_lufs_respeta_dry_run(self):
+        import variantes as VR
+        from _comun import STATE
+        prev = STATE.dry_run
+        STATE.dry_run = True
+        try:
+            self.assertEqual(VR.medir_lufs("/no/existe-fix03.mp4"), -14.0)
+        finally:
+            STATE.dry_run = prev
 
 
 if __name__ == "__main__":

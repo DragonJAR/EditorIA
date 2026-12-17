@@ -32,8 +32,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "ffmpeg_tools"))
 from _comun import asegurar_padre  # noqa: E402
+from beat_file import finito_positivo  # noqa: E402
 
 try:
     import numpy as np
@@ -126,6 +128,21 @@ def onset(x):
     return [0.0] + [max(0.0, logs[i] - logs[i - 1]) for i in range(1, len(logs))]
 
 
+def rango_bpm_valido(min_bpm, max_bpm):
+    """min y max finitos, mayores que 0, y min <= max. 0 entra en el barrido y divide."""
+    return (finito_positivo(min_bpm) and finito_positivo(max_bpm)
+            and float(min_bpm) <= float(max_bpm))
+
+
+def _bpm_paso_ok(bpm):
+    """Un paso del barrido que se puede usar como divisor. numpy no es builtin float."""
+    try:
+        v = float(bpm)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(v) and v > 0
+
+
 def ajustar_rejilla(env, dur, min_bpm, max_bpm):
     """Devuelve (bpm, beat0): la rejilla constante cuyos beats acumulan más energía de onset."""
     n = len(env)
@@ -134,6 +151,9 @@ def ajustar_rejilla(env, dur, min_bpm, max_bpm):
     mejor = None
     if np is not None:
         for bpm in np.arange(min_bpm, max_bpm + 0.01, 0.02):
+            if not _bpm_paso_ok(bpm):
+                continue
+            bpm = float(bpm)
             beat = 60 / bpm
             nb = int((dur - beat) / beat)
             if nb <= 0:
@@ -152,6 +172,8 @@ def ajustar_rejilla(env, dur, min_bpm, max_bpm):
     steps_bpm = int(round((max_bpm - min_bpm) / 0.02)) + 1
     for ib in range(steps_bpm):
         bpm = min_bpm + ib * 0.02
+        if not _bpm_paso_ok(bpm):
+            continue
         beat = 60.0 / bpm
         nb = int((dur - beat) / beat)
         if nb <= 0:
@@ -267,6 +289,10 @@ def analizar(ruta, min_bpm=90, max_bpm=140, delta=3.0, espera=200):
     """Rejilla de la música: bpm, beat0 (primer beat), compas0 (primer tiempo
     fuerte: de las 4 fases del compás, la de más kick), compases con su
     marca de kicks, nivel, y los picos transitorios donde la musica pega."""
+    if not rango_bpm_valido(min_bpm, max_bpm):
+        raise ValueError(
+            f"rango de BPM invalido: min={min_bpm!r} max={max_bpm!r} "
+            "(se esperan finitos, mayores que 0, y min <= max)")
     banda_completa = decodificar(ruta, "anull")
     banda_baja = decodificar(ruta, "lowpass=f=150,lowpass=f=150")
     dur = len(banda_completa) / SR
@@ -280,6 +306,9 @@ def analizar(ruta, min_bpm=90, max_bpm=140, delta=3.0, espera=200):
         env = maximum_filter1d(
             on_baja[:n] / (on_baja[:n].max() + 1e-9) + 0.5 * on_full[:n] / (on_full[:n].max() + 1e-9), 3)
         bpm, b0 = ajustar_rejilla(env, dur, min_bpm, max_bpm)
+        if not _bpm_paso_ok(bpm):
+            raise ValueError(f"la rejilla no produjo un bpm usable: {bpm!r}")
+        bpm = float(bpm)
         beat = 60 / bpm
         nb = max(1, int((dur - b0) / beat))
         lo = maximum_filter1d(on_baja, 5)
@@ -303,6 +332,9 @@ def analizar(ruta, min_bpm=90, max_bpm=140, delta=3.0, espera=200):
         raw_env = [on_baja[i] / max_b + 0.5 * on_full[i] / max_f for i in range(n)]
         env = maximum_filter1d(raw_env, 3)
         bpm, b0 = ajustar_rejilla(env, dur, min_bpm, max_bpm)
+        if not _bpm_paso_ok(bpm):
+            raise ValueError(f"la rejilla no produjo un bpm usable: {bpm!r}")
+        bpm = float(bpm)
         beat = 60.0 / bpm
         nb = max(1, int((dur - b0) / beat))
         lo = maximum_filter1d(on_baja, 5)
@@ -345,6 +377,9 @@ def main():
     a = ap.parse_args()
     if not Path(a.archivo).is_file():
         sys.exit(f"No existe el archivo: {a.archivo}")
+    if not rango_bpm_valido(a.min_bpm, a.max_bpm):
+        sys.exit(f"rango de BPM invalido: min={a.min_bpm!r} max={a.max_bpm!r} "
+                 "(finitos, mayores que 0, min <= max)")
     g = analizar(a.archivo, a.min_bpm, a.max_bpm, a.delta, a.espera)
     print(f"OK {a.archivo}\n duración {g['duracion']:.2f}s  rejilla: BPM {g['bpm']:.2f} · "
           f"BEAT0 {g['beat0']:.3f}s · primer tiempo fuerte {g['compas0']:.3f}s")

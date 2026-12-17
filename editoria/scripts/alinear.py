@@ -180,7 +180,9 @@ def _openai_whisper_palabras(wav: Path, modelo: str, idioma: str | None) -> list
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     out_json = wav.parent / f"{wav.stem}.json"
     if proc.returncode != 0 or not out_json.exists():
-        info(f"openai-whisper fallo: {(proc.stderr or '').strip()[:200]}")
+        motivo = (proc.stderr or "").strip()[:200] or "sin salida json"
+        info(f"openai-whisper fallo: {motivo}")
+        _ERRORES_ASR.append(("openai-whisper", motivo))
         return []
     info("transcrito con openai-whisper (word_timestamps=True)")
     return _parsear_json_whisper(json.loads(out_json.read_text(encoding="utf-8")))

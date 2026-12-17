@@ -686,6 +686,363 @@
     "inkpaint",
     "drawing-skill"
    ]
+  },
+  {
+   "id": "dibujado",
+   "firma": "Animación dibujada a mano cuadro a cuadro (poses redibujadas, rotoscopia, arena, pop-up paper)",
+   "ocasion": "Cuando la pieza pide personaje o escena redibujada pose a pose con look artesanal (5 looks y hojas de exposición)",
+   "no_usar": "Para un trazo de pizarra sobre video usa hand-draw. Para acuarela procedural usa canvas. Si falta el kit, decláralo sin sustituirlo en silencio.",
+   "pedido": "Pide la vía dibujada con poses redibujadas y uno de los cinco looks de references/dibujado.md",
+   "perillas": [
+    "look (5 estilos)",
+    "poses por segundo",
+    "hoja de exposición",
+    "paleta"
+   ],
+   "producir": "references/dibujado.md",
+   "intenciones": [
+    "gancho",
+    "copy",
+    "imagen-texto"
+   ],
+   "keywords": [
+    "dibujado",
+    "rotoscopia",
+    "arena",
+    "pop-up paper",
+    "poses redibujadas",
+    "animacion a mano"
+   ],
+   "aliases": [
+    "rotoscopia",
+    "poses-redibujadas",
+    "pop-up-paper"
+   ]
+  },
+  {
+   "id": "acabado-escalonado",
+   "firma": "Poses sostenidas «a doses / a treses» (stop-motion, collage, cel) sin cambiar el fps",
+   "ocasion": "Cuando un video ya renderizado o grabado necesita cadencia táctil de animación a doses/treses",
+   "no_usar": "No usar en piezas corporativas ultra fluidas ni sobre texto rápido que requiera 30 fps continuos.",
+   "pedido": "Aplica acabado.py escalonado con --cada 2 (a doses) o --fps-pose 12 sobre el video",
+   "perillas": [
+    "cada (2 o 3)",
+    "fps-pose",
+    "crf"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/acabado.py escalonado · references/estilos.md",
+   "intenciones": [
+    "imagen-texto",
+    "gancho"
+   ],
+   "keywords": [
+    "escalonado",
+    "stop-motion",
+    "poses sostenidas",
+    "a doses",
+    "a treses",
+    "cel"
+   ],
+   "aliases": [
+    "escalonado",
+    "stop-motion",
+    "a-doses"
+   ]
+  },
+  {
+   "id": "acabado-pixelar",
+   "firma": "Acabado pixel art con resolución interna reducida, paleta limitada y tramado ordenado",
+   "ocasion": "Cuando la pieza pide estética retro 8-bit/16-bit o transición pixelada sobre un video existente",
+   "no_usar": "No aplicar sobre tipografía pequeña (<48 px): pierde legibilidad.",
+   "pedido": "Aplica acabado.py pixelar con --ancho, --colores y --tramado (bayer/floyd/ninguno)",
+   "perillas": [
+    "ancho interno",
+    "colores (2-256)",
+    "tramado"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/acabado.py pixelar · references/estilos.md",
+   "intenciones": [
+    "gancho",
+    "demostracion",
+    "imagen-texto"
+   ],
+   "keywords": [
+    "pixelar",
+    "pixel art",
+    "8 bits",
+    "bayer",
+    "paleta limitada",
+    "retro"
+   ],
+   "aliases": [
+    "pixelar",
+    "pixel-art",
+    "8-bits"
+   ]
+  },
+  {
+   "id": "acabado-vhs",
+   "firma": "Acabado cinta VHS: separación RGB, líneas de barrido, ruido temporal y blando",
+   "ocasion": "Cuando la pieza pide estética analógica de archivo, nostalgia o textura de cinta",
+   "no_usar": "No usar sobre piezas minimalistas o con texto fino que necesite contraste limpio.",
+   "pedido": "Aplica acabado.py vhs con --intensidad (0-3) sobre el video",
+   "perillas": [
+    "intensidad (0-3)",
+    "crf"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/acabado.py vhs · references/estilos.md",
+   "intenciones": [
+    "gancho",
+    "imagen-texto"
+   ],
+   "keywords": [
+    "vhs",
+    "cinta",
+    "analogico",
+    "barrido",
+    "retro",
+    "ruido"
+   ],
+   "aliases": [
+    "vhs",
+    "cinta-vhs"
+   ]
+  },
+  {
+   "id": "acabado-crt",
+   "firma": "Acabado monitor CRT: curvatura de barril, líneas de barrido, resplandor y viñeta",
+   "ocasion": "Cuando la pieza pide look de terminal, arcade, monitor de tubo o HUD retro",
+   "no_usar": "No usar con --curvatura alta si hay elementos pegados a las esquinas del cuadro.",
+   "pedido": "Aplica acabado.py crt con --curvatura, --barrido y --fuerza sobre el video",
+   "perillas": [
+    "curvatura (0-0.4)",
+    "barrido (0-1)",
+    "fuerza glow"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/acabado.py crt · references/estilos.md",
+   "intenciones": [
+    "demostracion",
+    "imagen-texto"
+   ],
+   "keywords": [
+    "crt",
+    "tubo",
+    "monitor",
+    "arcade",
+    "scanlines",
+    "barril"
+   ],
+   "aliases": [
+    "crt",
+    "tubo-crt"
+   ]
+  },
+  {
+   "id": "acabado-resplandor",
+   "firma": "Doble glow (cerrado + atmósfera) sobre altas luces para look neón, HUD o synthwave",
+   "ocasion": "Cuando un video o render oscuro necesita halo luminoso en neones, trazos o titulares",
+   "no_usar": "No usar sobre fondos claros: lava el contraste del texto.",
+   "pedido": "Aplica acabado.py resplandor con --umbral, --fuerza y radios cerrado/amplio",
+   "perillas": [
+    "umbral (0-1)",
+    "fuerza (0-1.5)",
+    "radio-cerrado",
+    "radio-amplio"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/acabado.py resplandor · references/estilos.md",
+   "intenciones": [
+    "gancho",
+    "cierre"
+   ],
+   "keywords": [
+    "resplandor",
+    "glow",
+    "neon",
+    "synthwave",
+    "hud",
+    "brillo"
+   ],
+   "aliases": [
+    "resplandor",
+    "doble-glow"
+   ]
+  },
+  {
+   "id": "acabado-aberracion",
+   "firma": "Aberración cromática RGB: rojo y azul desplazados en sentidos opuestos",
+   "ocasion": "Cuando la pieza pide golpe óptico sutil (1-2 px) o acento de lente/glitch ligero",
+   "no_usar": "No usar valores grandes sobre cuerpo de texto: fatiga la lectura.",
+   "pedido": "Aplica acabado.py aberracion con --px (desplazamiento a 1080) sobre el video",
+   "perillas": [
+    "px (desplazamiento)",
+    "crf"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/acabado.py aberracion · references/estilos.md",
+   "intenciones": [
+    "gancho",
+    "imagen-texto"
+   ],
+   "keywords": [
+    "aberracion",
+    "aberracion cromatica",
+    "rgb shift",
+    "lente",
+    "optico"
+   ],
+   "aliases": [
+    "aberracion",
+    "aberracion-cromatica",
+    "rgb-shift"
+   ]
+  },
+  {
+   "id": "artesanal",
+   "firma": "Acabado táctil de película: grano temporal, textura de papel, parpadeo de proyector y viñeta",
+   "ocasion": "Cuando una pieza digital necesita pegamento material y textura hecha a mano",
+   "no_usar": "No apilar sobre un render que ya lleva grano alto ni sobre UI de producto que exige limpieza clínica.",
+   "pedido": "Aplica artesanal.py con --grano, --opacidad-papel y --parpadeo sobre el video",
+   "perillas": [
+    "grano (0-30)",
+    "papel PNG",
+    "opacidad-papel",
+    "parpadeo"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/artesanal.py · references/dramaturgia.md",
+   "intenciones": [
+    "imagen-texto",
+    "cierre"
+   ],
+   "keywords": [
+    "artesanal",
+    "grano de pelicula",
+    "textura de papel",
+    "parpadeo",
+    "proyector",
+    "tactil"
+   ],
+   "aliases": [
+    "acabado-artesanal",
+    "grano-papel"
+   ]
+  },
+  {
+   "id": "audio-viz",
+   "firma": "Visualizador animado de audio (waves, spectrum, freqs o audiograma sobre imagen/video)",
+   "ocasion": "Cuando un podcast, voz en off o clip musical necesita visualización de onda o espectro sincronizada",
+   "no_usar": "Para una escena integrada en plan.json usa la escena audiowave.",
+   "pedido": "Ejecuta audio_viz.py con --estilo (waves/spectrum/freqs/audiograma) y --posicion",
+   "perillas": [
+    "estilo (waves/spectrum/freqs/audiograma)",
+    "posicion",
+    "color/brand"
+   ],
+   "producir": "python3 scripts/audio_viz.py · references/audio.md",
+   "intenciones": [
+    "demostracion",
+    "social",
+    "cierre"
+   ],
+   "keywords": [
+    "audio viz",
+    "visualizador de audio",
+    "espectro",
+    "ondas",
+    "audiograma",
+    "waveform"
+   ],
+   "aliases": [
+    "audio_viz",
+    "visualizador-audio",
+    "audiograma",
+    "espectro"
+   ]
+  },
+  {
+   "id": "speedramp",
+   "firma": "Rampa de velocidad suave (acelera y frena dentro del mismo clip)",
+   "ocasion": "Cuando un footage real pide aceleración en transiciones o cámara lenta en el momento clave",
+   "no_usar": "No usar sobre segmentos con diálogo hablado (distorsiona la voz).",
+   "pedido": "Aplica speedramp.py con los tramos y factores de velocidad sobre el footage",
+   "perillas": [
+    "tramos",
+    "factor velocidad",
+    "audio"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/speedramp.py · references/ritmo.md",
+   "intenciones": [
+    "gancho",
+    "proceso"
+   ],
+   "keywords": [
+    "speedramp",
+    "rampa de velocidad",
+    "camara lenta",
+    "acelerar",
+    "slow motion"
+   ],
+   "aliases": [
+    "rampa-velocidad",
+    "slow-motion"
+   ]
+  },
+  {
+   "id": "verticalizar-cara",
+   "firma": "Reencuadre vertical 9:16 con seguimiento de cara estilo cámara de operador",
+   "ocasion": "Cuando un video horizontal de persona hablando pasa a 9:16 siguiendo al hablante con movimiento suave",
+   "no_usar": "Para planos sin rostro o con varios objetos repartidos usa verticalizar.py --modo crop o blur.",
+   "pedido": "Ejecuta verticalizar.py --modo cara sobre el video horizontal",
+   "perillas": [
+    "modo (cara/crop/blur)",
+    "suavizado",
+    "crf"
+   ],
+   "producir": "python3 scripts/ffmpeg_tools/verticalizar.py --modo cara · references/video-real.md",
+   "intenciones": [
+    "social",
+    "demostracion"
+   ],
+   "keywords": [
+    "verticalizar",
+    "seguimiento de cara",
+    "camara de operador",
+    "reencuadre vertical",
+    "talking head"
+   ],
+   "aliases": [
+    "verticalizar",
+    "camara-operador",
+    "seguir-cara"
+   ]
+  },
+  {
+   "id": "film-marca",
+   "firma": "Film cinematográfico de marca en 16:9 con ritmo, tipografía y cierre de identidad",
+   "ocasion": "Cuando el brief pide una pieza cinematográfica 16:9 de marca y no un reel vertical por escenas",
+   "no_usar": "Para piezas verticales o estructuradas por escenas de datos usa render_plan.py.",
+   "pedido": "Ejecuta film_marca_v2.py (o film_marca.py) con --brand y las recetas de references/cine.md",
+   "perillas": [
+    "brand pack",
+    "lema",
+    "duración",
+    "paleta"
+   ],
+   "producir": "python3 scripts/film_marca_v2.py · references/cine.md",
+   "intenciones": [
+    "gancho",
+    "cierre"
+   ],
+   "keywords": [
+    "film cinematografico",
+    "film de marca",
+    "16:9",
+    "cine",
+    "bumper"
+   ],
+   "aliases": [
+    "film-cine",
+    "film-16-9",
+    "film_marca"
+   ]
   }
  ]
 }

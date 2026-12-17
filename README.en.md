@@ -251,7 +251,7 @@ EditorIA/
 ├── editoria.zip                       # Ready-to-upload package for Claude.ai
 ├── editoria/                          # Skill folder (kebab-case == name: editoria)
 │   ├── SKILL.md                       # Definition + YAML frontmatter + main workflow
-│   ├── scripts/                       # 55 root + 21 in ffmpeg_tools/ + 95 in _tests/ = 171 scripts
+│   ├── scripts/                       # 55 root + 21 in ffmpeg_tools/ + 98 in _tests/ = 174 scripts
 │   │   ├── render_plan.py             # Main plan renderer (46 scenes)
 │   │   ├── repertorio.py              # Unified catalog: 128 options (sugerir/resolver/demo_de)
 │   │   ├── catalogo_repertorio.py     # Video of all 128 options (no empty cards)

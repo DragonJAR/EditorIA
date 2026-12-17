@@ -100,10 +100,14 @@ def validar(plan, dur_fuente):
             errores.append(f"solape entre {a.get('id')!r} y {b.get('id')!r}")
     if total > 180:
         avisos.append(f"duracion total {total:.1f}s > 180s: ya no es formato short")
-    if segs and 0 not in malos and segs[0].get("hook_overlay"):
-        d_hook = float(segs[0]["to"]) - float(segs[0]["from"])
-        if not (1.0 <= d_hook <= 3.0):
-            avisos.append(f"el hook dura {d_hook:.1f}s; la receta pide 1-3s")
+    # Misma nocion que la ejecucion: el primer segmento es el de menor `from`
+    # (no el indice 0 del JSON, que puede venir desordenado).
+    if sanos:
+        primero = min(sanos, key=lambda s: float(s["from"]))
+        if primero.get("hook_overlay"):
+            d_hook = float(primero["to"]) - float(primero["from"])
+            if not (1.0 <= d_hook <= 3.0):
+                avisos.append(f"el hook dura {d_hook:.1f}s; la receta pide 1-3s")
     formato = plan.get("formato", "1080x1920")
     if formato not in ("1080x1920", "1920x1080"):
         errores.append(f"formato {formato!r}: solo 1080x1920 o 1920x1080")

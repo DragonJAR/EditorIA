@@ -652,6 +652,11 @@ def metricas(F, fps, dur, zonas_cifra=None, k_=1.0, caja=None):
     """Las métricas de movimiento sobre frames en gris (n, alto, ancho) a la
     escala de análisis. Una sola implementación para escenas, planes y videos.
     `caja`: zona segura del motor (px a lado corto 1080); None = la del aspecto."""
+    if F.shape[0] < 2:
+        # np.diff queda vacío y np.convolve rechaza ese eje ("a cannot be empty").
+        # frames_de_video ya puede devolver 0 o 1 cuadro; sin esta guarda el
+        # medidor muere en numpy en vez de decir que no hay movimiento que medir.
+        raise RuntimeError("ffmpeg no devolvió cuadros suficientes para medir el movimiento")
     alto_a, ancho_a = F.shape[1], F.shape[2]
     d = np.abs(np.diff(F, axis=0))                       # (n-1, h, w)
     energia = d.mean(axis=(1, 2))
@@ -1099,7 +1104,8 @@ def main():
     if a.historial and (a.solo or a.formato != "ambos" or a.plan or a.video):
         sys.exit("ERROR: --historial solo registra corridas del catálogo completo (o --cortes) en los dos "
                  "formatos: una corrida parcial falsea la nota global de la historia")
-    muestras = json.load(open(os.path.join(AQUI, "escenas_muestra.json"), encoding="utf-8"))["escenas"]
+    with open(os.path.join(AQUI, "escenas_muestra.json"), encoding="utf-8") as fh:
+        muestras = json.load(fh)["escenas"]
     solo = set(a.solo.split(",")) if a.solo else None
     fmts = ["v", "h"] if a.formato == "ambos" else [a.formato]
     # fotos y capturas sintéticas: las mismas de la galería (una sola fuente)
@@ -1135,7 +1141,8 @@ def main():
                       f"ocupacion={r['ocupacion']} densidad={r['densidad']}{extra}")
             if a.json:
                 asegurar_padre(a.json)
-                json.dump(res, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+                with open(a.json, "w", encoding="utf-8") as fh:
+                    json.dump(res, fh, ensure_ascii=False, indent=1)
             return 0
         if a.ver:
             n_, f_, t_ = a.ver.split(":")
@@ -1152,7 +1159,8 @@ def main():
                     e2 = dict(_desplazar(muestras[y], d_), tipo=y, **{"from": d_, "to": d_ + muestras[y]["to"]})
                     jobs.append((f"{x}→{y}", f, [e1, e2], e2["to"], a.fps, (d_ - 1.0, d_ + 1.5)))
         elif a.plan:
-            plan = json.load(open(a.plan, encoding="utf-8"))
+            with open(a.plan, encoding="utf-8") as fh:
+                plan = json.load(fh)
             R.resolver_medios(plan, os.path.dirname(os.path.abspath(a.plan)))
             nombre = os.path.splitext(os.path.basename(a.plan))[0]
             fmts_plan = fmts if a.formato != "ambos" else [formato_de_tamano(plan.get("tamano"))]
@@ -1241,7 +1249,8 @@ def main():
                   f"pops {sum(len(r['pops']) for r in res)} · tirones {sum(r['tirones'] for r in res)}")
         if a.json:
             asegurar_padre(a.json)
-            json.dump(res, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            with open(a.json, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, ensure_ascii=False, indent=1)
         if a.historial:
             os.makedirs(os.path.join(SKILL, "metricas"), exist_ok=True)
             with open(os.path.join(SKILL, "metricas", "historial.jsonl"), "a", encoding="utf-8") as fh:

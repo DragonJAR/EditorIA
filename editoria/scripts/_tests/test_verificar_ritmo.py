@@ -216,5 +216,69 @@ class TestVeredictoHonesto(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class TestMedicionAusente(unittest.TestCase):
+    """Un muestreo vacío no es un FAIL, y un plan sin from no es un traceback.
+
+    frame_diffs ya devuelve un array vacío cuando el probe no sirve. mean()
+    de ese array es NaN, y NaN no cumple el mínimo: la pieza salía FAIL de
+    algo que no se midió. El contrato de este script es SIN MEDIR, exit 2.
+    """
+
+    def _modulo(self):
+        sys.path.insert(0, SCRIPTS)
+        import verificar_ritmo as VR
+        return VR
+
+    def test_diffs_vacios_son_sin_medir(self):
+        import io
+        from unittest import mock
+        import numpy as np
+        VR = self._modulo()
+        buf = io.StringIO()
+        vacio = np.array([], dtype=np.float32)
+        with mock.patch.object(VR, "frame_diffs", return_value=(6.0, vacio)), \
+             mock.patch.object(VR, "auto_cortes", return_value=[0.0, 1.6, 4.8]), \
+             mock.patch("sys.argv", ["verificar_ritmo.py", "video.mp4"]), \
+             mock.patch("sys.stdout", buf):
+            with self.assertRaises(SystemExit) as ctx:
+                VR.main()
+        out = buf.getvalue()
+        self.assertRegex(out, r"SIN MEDIR\s+quietud")
+        self.assertRegex(out, r"SIN MEDIR\s+pausa")
+        self.assertRegex(out, r"SIN MEDIR\s+ráfaga")
+        self.assertNotIn("FAIL", out)
+        self.assertEqual(ctx.exception.code, 2, out)
+
+    def test_escena_sin_from_no_es_traceback(self):
+        import io
+        from unittest import mock
+        import numpy as np
+        VR = self._modulo()
+        with tempfile.TemporaryDirectory() as d:
+            plan = os.path.join(d, "plan.json")
+            with open(plan, "w", encoding="utf-8") as fh:
+                json.dump({"escenas": [
+                    {"tipo": "frase", "to": 2},
+                    {"tipo": "frase", "from": 2, "to": 4},
+                ]}, fh)
+            buf = io.StringIO()
+            diffs = np.array([1.0, 0.2, 3.0], dtype=np.float32)
+            with mock.patch.object(VR, "frame_diffs", return_value=(6.0, diffs)), \
+                 mock.patch("sys.argv", ["verificar_ritmo.py", "video.mp4", "--plan", plan]), \
+                 mock.patch("sys.stdout", buf):
+                with self.assertRaises(SystemExit) as ctx:
+                    VR.main()
+        self.assertIn("from/to", str(ctx.exception.code))
+
+    def test_token_de_probe_no_numerico_no_revienta(self):
+        VR = self._modulo()
+        from unittest import mock
+        ffmpeg = subprocess.CompletedProcess([], 0, b"", b"")
+        probe = subprocess.CompletedProcess([], 0, "N/A,N/A\n", "")
+        with mock.patch.object(VR.subprocess, "run", side_effect=[ffmpeg, probe]):
+            _fps, diffs = VR.frame_diffs("video.mp4")
+        self.assertEqual(len(diffs), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

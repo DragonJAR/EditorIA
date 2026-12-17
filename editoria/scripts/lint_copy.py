@@ -323,7 +323,21 @@ def _chequear_sfx(plan, fallos, avisos):
     cues = plan.get("sfx") or []
     if not cues:
         return
-    dur = float(plan.get("duracion") or 0)
+    raw = plan.get("duracion")
+    # float("veinte") reventaba el lint entero. auditar_plan ya exige un
+    # número; aquí el mismo dato mal escrito es un fallo de copy, no un traceback.
+    if isinstance(raw, bool):
+        fallos.append({"ruta": "duracion",
+                       "msg": "duracion no es un número (bool): la densidad de sfx no se puede medir"})
+        dur = 0.0
+    else:
+        try:
+            dur = float(raw or 0)
+        except (TypeError, ValueError):
+            fallos.append({"ruta": "duracion",
+                           "msg": f"duracion no es un número ({raw!r}): "
+                                  "la densidad de sfx no se puede medir"})
+            dur = 0.0
     escenas = [e for e in (plan.get("escenas") or []) if isinstance(e, dict)]
     anclas = ("escena", "palabra", "beat", "pico", "absoluta")
     for i, cue in enumerate(cues):

@@ -24,9 +24,8 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, default_output, die, emit, info,
-                    probe, run, verify_output, video_args,
-                    aac_args, ffmpeg_base)
+from _comun import (STATE, add_common, apply_common, asegurar_padre, default_output, die, emit,
+                    info, probe, run, verify_output, video_args, aac_args, ffmpeg_base)
 
 EDL_LINE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*$")
 
@@ -133,6 +132,8 @@ def main():
 
     dur_in = sum(e - s for s, e in segs)
     output = args.output or default_output(args.input, "_edl")
+    if not STATE.dry_run:
+        asegurar_padre(output)
     info(f"{len(segs)} segmentos, {dur_in:.2f}s de {dur:.2f}s "
          f"({dur_in / dur * 100:.1f}% conservado)")
 
@@ -141,10 +142,11 @@ def main():
         import shutil
         import tempfile
         tmpdir = tempfile.mkdtemp(prefix="editoria_edl_")
+        ext = os.path.splitext(args.input)[1] or ".mp4"
         try:
             partes = []
             for i, (s, e) in enumerate(segs):
-                p = os.path.join(tmpdir, f"p{i:03d}.mp4")
+                p = os.path.join(tmpdir, f"p{i:03d}{ext}")
                 run(ffmpeg_base() + ["-ss", f"{s:.3f}", "-to", f"{e:.3f}",
                                      "-i", args.input, "-c", "copy", "-y", p],
                     quiet=True)

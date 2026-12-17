@@ -8,11 +8,14 @@ de la CLI (sin traceback ante una entrada que no existe).
 Run with: python3 -m unittest discover -s SKILL/scripts/_tests
 """
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
@@ -158,6 +161,54 @@ class TestCLI(unittest.TestCase):
             self.assertNotIn("Traceback", r.stderr)
             self.assertEqual(r.returncode, 2)
             self.assertIn("--plan", r.stdout)
+
+
+class TestMedicionAusente(unittest.TestCase):
+    """AUD-08 A1: una medicion que lanzo no puede cerrar el gate en 5.0."""
+
+    def _correr(self, analisis, entrega):
+        mov = {"pops": [], "tirones": 0, "arranques": [], "muerto": 0.0, "densidad": 0.0}
+        plan_m = {"solapes": [], "zona": 1.0, "letra_min": 40}
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "v.mp4")
+            plan = os.path.join(d, "plan.json")
+            with open(video, "wb"):
+                pass
+            with open(plan, "w", encoding="utf-8"):
+                pass
+            argv = ["puntuar.py", video, "--plan", plan, "--ejes", "1=5,2=5,5=5,7=5"]
+            kw_a = {"side_effect": analisis} if isinstance(analisis, Exception) else {"return_value": analisis}
+            kw_e = {"side_effect": entrega} if isinstance(entrega, Exception) else {"return_value": entrega}
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(P.medir_animacion, "frames_de_video",
+                                      return_value=(object(), 1.0, 24.0)), \
+                    mock.patch.object(P.medir_animacion, "metricas", return_value=mov), \
+                    mock.patch.object(P, "_medir_plan", return_value=plan_m), \
+                    mock.patch.object(P.auto_qa, "analisis_fino", **kw_a), \
+                    mock.patch.object(P.delivery_check, "check_file", **kw_e), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = P.main()
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_fallo_de_medicion_no_aprueba(self):
+        # El repro de AUD-08: frames, metricas y plan sanos, y el juicio en 5.
+        # Si el acabado o la entrega no se midieron, el gate no puede pasar.
+        filas_ok = {"rows": [
+            {"row": "loudness", "status": "PASS", "measured": "-14 LUFS"},
+            {"row": "true peak", "status": "PASS", "measured": "-1 dBTP"},
+        ]}
+        for analisis, entrega in (
+            (RuntimeError("sin cuadros"), filas_ok),
+            ([], RuntimeError("sin entrega")),
+        ):
+            with self.subTest(analisis=type(analisis).__name__, entrega=type(entrega).__name__):
+                rc, out, err = self._correr(analisis, entrega)
+                self.assertEqual(rc, 2)
+                self.assertNotIn("GATE: PASA", out)
+                self.assertNotIn("Traceback", err)
+                self.assertIn("ERROR:", err)
+                self.assertIn("no se pudo medir", err)
 
 
 if __name__ == "__main__":

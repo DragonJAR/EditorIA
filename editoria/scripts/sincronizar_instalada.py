@@ -34,6 +34,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(SCRIPTS)                      # .../editoria
@@ -207,6 +208,50 @@ def _comparar(base_head, base_copia):
     return solo_head, solo_copia, distintos, solo_dirs_head, solo_dirs_copia
 
 
+def _intercambiar_directorios(staging, destino):
+    """Publica staging completo; si el filesystem no permite swap, restaura
+    el arbol anterior cuando el renombrado de entrada falla."""
+    import errno
+    previo = os.path.lexists(destino)
+    respaldo = destino + ".anterior"
+    if os.path.lexists(respaldo):
+        raise FileExistsError(f"ya existe el respaldo de sincronizacion: {respaldo}")
+    renamex = getattr(os, "renamex_np", None)
+    flags = getattr(os, "RENAME_SWAP", None)
+    if renamex is not None and flags is not None:
+        try:
+            renamex(staging, destino, flags)
+            # RENAME_SWAP deja el arbol anterior en staging; _publicar lo limpia.
+            return
+        except OSError as ex:
+            if ex.errno not in (errno.EINVAL, errno.ENOTSUP, errno.ENOSYS, errno.EEXIST):
+                raise
+    if previo:
+        os.replace(destino, respaldo)
+    try:
+        os.replace(staging, destino)
+    except OSError:
+        if previo:
+            os.replace(respaldo, destino)
+        raise
+    if previo:
+        shutil.rmtree(respaldo, ignore_errors=True)
+
+
+def _publicar(base_head, copia):
+    os.makedirs(os.path.dirname(copia), exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".editoria-sync-",
+                               dir=os.path.dirname(copia))
+    try:
+        nueva = os.path.join(staging, os.path.basename(copia))
+        shutil.copytree(base_head, nueva,
+                        ignore=shutil.ignore_patterns("__pycache__", ".ruff_cache",
+                                                      ".pytest_cache"))
+        _intercambiar_directorios(nueva, copia)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Sincroniza la copia instalada con lo publicado")
     ap.add_argument("--check", action="store_true", help="solo informa (no escribe)")
@@ -234,6 +279,7 @@ def main():
             for enlace in enlaces:
                 print(f"  {os.path.relpath(enlace, copia)}")
             return 2
+    diferencias = False
     raiz = _raiz_git()
     if raiz:
         print(f"repo: {raiz}")
@@ -241,50 +287,40 @@ def main():
             print("ERROR: destino y fuente se solapan despues de resolver enlaces y rutas canonicas; "
                   "no se sincronizo para proteger el arbol de trabajo")
             return 2
-        import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             base_head = _exportar_head(tmp, raiz)
-            if base_head:
-                solo_head, solo_copia, distintos, solo_dirs_head, solo_dirs_copia = \
-                    _comparar(base_head, copia)
-                if solo_head or solo_copia or distintos or solo_dirs_copia or solo_dirs_head:
-                    print("la copia se diferencia de lo publicado:")
-                    for rel in solo_head:
-                        print(f"  falta en la copia:   {rel}")
-                    for rel in solo_copia:
-                        print(f"  sobra en la copia:   {rel}")
-                    for rel in distintos:
-                        print(f"  distinto:            {rel}")
-                    for rel in solo_dirs_head:
-                        print(f"  falta el directorio: {rel}")
-                    for rel in solo_dirs_copia:
-                        print(f"  sobra el directorio: {rel} "
-                              f"(vacio: git archive no guarda directorios vacios, "
-                              f"pero copytree si)")
-                else:
-                    print("la copia coincide con lo publicado")
-                if escribir:
-                    os.makedirs(os.path.dirname(copia), exist_ok=True)
-                    for rel in solo_copia:
-                        ruta = os.path.join(copia, rel)
-                        if os.path.isfile(ruta):
-                            os.remove(ruta)
-                    shutil.copytree(base_head, copia, dirs_exist_ok=True)
-                    # los directorios que sobran ya estan vacios (sus ficheros
-                    # se acaban de borrar): se pueden quitar. Solo si estan
-                    # vacios de verdad: un directorio con contenido no se
-                    # toca, porque ahi puede haber algo que el usuario puso.
-                    for rel in sorted(solo_dirs_copia, key=lambda p: p.count("/"), reverse=True):
-                        ruta = os.path.join(copia, rel)
-                        if os.path.isdir(ruta):
-                            try:
-                                os.rmdir(ruta)
-                            except OSError:
-                                pass
-                    print("copia actualizada con lo publicado")
-                elif (solo_head or solo_copia or distintos or solo_dirs_copia or solo_dirs_head) and not args.check:
-                    print("no se modifico la copia: revisa personalizaciones y repite con --replace "
-                          "para autorizar reemplazos y eliminaciones")
+            if base_head is None:
+                print("ERROR: no se pudo exportar HEAD; no se verifico ni sincronizo la copia")
+                return 2
+            solo_head, solo_copia, distintos, solo_dirs_head, solo_dirs_copia = \
+                _comparar(base_head, copia)
+            if solo_head or solo_copia or distintos or solo_dirs_copia or solo_dirs_head:
+                diferencias = True
+                print("la copia se diferencia de lo publicado:")
+                for rel in solo_head:
+                    print(f"  falta en la copia:   {rel}")
+                for rel in solo_copia:
+                    print(f"  sobra en la copia:   {rel}")
+                for rel in distintos:
+                    print(f"  distinto:            {rel}")
+                for rel in solo_dirs_head:
+                    print(f"  falta el directorio: {rel}")
+                for rel in solo_dirs_copia:
+                    print(f"  sobra el directorio: {rel} "
+                          f"(vacio: git archive no guarda directorios vacios, "
+                          f"pero copytree si)")
+            else:
+                print("la copia coincide con lo publicado")
+            if escribir:
+                try:
+                    _publicar(base_head, copia)
+                except OSError as ex:
+                    print(f"ERROR: no se pudo publicar la copia; se conservo el estado anterior: {ex}")
+                    return 2
+                print("copia actualizada con lo publicado")
+            elif diferencias and not args.check:
+                print("no se modifico la copia: revisa personalizaciones y repite con --replace "
+                      "para autorizar reemplazos y eliminaciones")
     else:
         print("sin repo: la copia ES lo publicado; solo se comprueba y se limpia")
 
@@ -294,8 +330,8 @@ def main():
         else:
             print("la copia instalada no existe; instala primero con scripts/install_skill.py")
             return 2
-    fantasmas = list(_bytecode_fantasma(copia))
-    caches = _borrar_cache(copia, escribir)
+    fantasmas = list(_bytecode_fantasma(copia)) if os.path.isdir(copia) else []
+    caches = _borrar_cache(copia, escribir) if os.path.isdir(copia) else []
     if fantasmas:
         print(f"bytecode fantasma ({len(fantasmas)}): python ejecutaria codigo que ya no existe")
         for pyc, py in fantasmas:
@@ -305,7 +341,7 @@ def main():
     if caches:
         verb = "borrado" if escribir else "pendiente de borrar"
         print(f"cache ({len(caches)}) {verb}")
-    return 1 if (fantasmas and args.check) else 0
+    return 1 if args.check and (diferencias or fantasmas) else 0
 
 
 if __name__ == "__main__":

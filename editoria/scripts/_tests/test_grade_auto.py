@@ -99,6 +99,13 @@ class TestPielProtegida(unittest.TestCase):
         self.assertIsNone(GR.medir_piel(np.full((500, 3), 0.5), c),
                           "sin piel en cuadro no hay nada que medir")
 
+    def test_medir_piel_no_salta_360_grados_en_el_borde_rojo(self):
+        px = np.tile([0.8, 0.55, 0.54], (1000, 1))
+        c = {"ganancia": [1.0, 0.96, 1.04], "negro": 0.0, "blanco": 1.0, "gamma": 1.0}
+        piel = GR.medir_piel(px, c)
+        self.assertIsNotNone(piel)
+        self.assertLess(abs(piel["tono"]), 20.0, f"wrap-around en 0/360: {piel}")
+
 
 class TestCli(unittest.TestCase):
     """Toma con dominante azul y velo: --auto la corrige y deja la LUT."""
@@ -150,6 +157,16 @@ class TestCli(unittest.TestCase):
                            capture_output=True, text=True, timeout=120)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--auto mide en SDR", r.stdout + r.stderr)
+
+    def test_escribir_cube_crea_carpeta_padre_y_guarda_numpy(self):
+        cube = os.path.join(self.tmp, "subdir_nueva", "out_auto.cube")
+        c = {"ganancia": [1.0, 1.0, 1.0], "negro": 0.0, "blanco": 1.0, "gamma": 1.0}
+        GR.escribir_cube(c, cube, lado=5)
+        self.assertTrue(os.path.isfile(cube))
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {"numpy": None}):
+            with self.assertRaises(SystemExit):
+                GR.filtro_auto("in.mp4", {"duration": 1.0}, cube)
 
 
 if __name__ == "__main__":

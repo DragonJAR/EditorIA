@@ -42,6 +42,7 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, os.path.join(SCRIPTS, "ffmpeg_tools"))
 
+from voz_off import texto_hablado  # el texto que SE DICE: sin tags ni asteriscos
 from speech_estimate import AIRE_VOZ  # el aire de voz: la MISMA constante que
                                        # coloca la voz (voz_off.py / voz_local.py)
                                        # y que vigila la prosa (auditar_mapa.py)
@@ -67,7 +68,7 @@ def _indice_palabras_por_escena(plan):
         voz = e.get("voz")
         if not voz:
             continue
-        palabras = len([p for p in str(voz).split() if p])
+        palabras = len([p for p in texto_hablado(str(voz)).split() if p])
         idx[i] = (n, palabras)
         n += palabras
     return idx

@@ -122,6 +122,38 @@ def fmt_db(v):
     return f"{v:6.1f} dB" if v is not None else "    —    "
 
 
+def _ventanas_validas(data, ruta):
+    """Lista de pares [inicio, fin] en segundos. Otra forma es un error del CLI."""
+    if not isinstance(data, list):
+        sys.exit(f"ERROR: {ruta} debe ser una lista de pares [inicio, fin]")
+    pares = []
+    for i, par in enumerate(data):
+        if (not isinstance(par, (list, tuple)) or len(par) != 2
+                or any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in par)):
+            sys.exit(f"ERROR: la ventana {i} de {ruta} no es un par numérico [inicio, fin]")
+        pares.append((float(par[0]), float(par[1])))
+    return pares
+
+
+def _rangos_habla(n, ventanas):
+    """Muestras [i0, i1) con voz.
+
+    Sin ventanas, el buffer entero es habla (el docstring: se omite
+    --ventanas para medir todo el cuerpo). Con ventanas, solo lo que pisan:
+    si ninguna cae en el audio, la máscara queda vacía y el CLI dice que no
+    hay solape. Rellenar con True medía toda la pieza como si hablara.
+    """
+    if not ventanas:
+        return [(0, n)] if n else []
+    out = []
+    for ini_v, fin_v in ventanas:
+        i0 = max(0, int(ini_v * SR))
+        i1 = min(n, int(fin_v * SR))
+        if i1 > i0:
+            out.append((i0, i1))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Mide el balance música vs voz: RMS de la música bajo el habla, "
@@ -154,20 +186,20 @@ def main():
         if not Path(a.ventanas).is_file():
             sys.exit(f"No existe el archivo de ventanas: {a.ventanas}")
         try:
-            ventanas = json.loads(Path(a.ventanas).read_text(encoding="utf-8"))
+            crudo = json.loads(Path(a.ventanas).read_text(encoding="utf-8"))
         except (OSError, ValueError) as ex:
             sys.exit(f"ERROR: JSON inválido en {a.ventanas}: {ex}")
+        ventanas = _ventanas_validas(crudo, a.ventanas)
     inicio_idx = max(0, int(a.inicio * SR))
     fin_idx = min(n, int((a.fin if a.fin is not None else n / SR) * SR))
     if fin_idx <= inicio_idx:
         sys.exit("El rango --inicio/--fin no cubre ningún audio")
 
+    rangos = _rangos_habla(n, ventanas)
     if np is not None:
         habla = np.zeros(n, bool)
-        for ini_v, fin_v in ventanas:
-            habla[max(0, int(ini_v * SR)): min(n, int(fin_v * SR))] = True
-        if not habla.any():
-            habla[:] = True
+        for i0, i1 in rangos:
+            habla[i0:i1] = True
         cuerpo = np.zeros(n, bool)
         cuerpo[inicio_idx:fin_idx] = True
         musica_bajo_habla = rms_db(musica, habla & cuerpo)
@@ -176,11 +208,9 @@ def main():
         pct_gaps = float(100 * np.mean(~habla[cuerpo]))
     else:
         habla = [False] * n
-        for ini_v, fin_v in ventanas:
-            for idx in range(max(0, int(ini_v * SR)), min(n, int(fin_v * SR))):
+        for i0, i1 in rangos:
+            for idx in range(i0, i1):
                 habla[idx] = True
-        if not any(habla):
-            habla = [True] * n
         cuerpo = [inicio_idx <= idx < fin_idx for idx in range(n)]
         mask_habla = [h and c for h, c in zip(habla, cuerpo)]
         mask_gaps = [(not h) and c for h, c in zip(habla, cuerpo)]

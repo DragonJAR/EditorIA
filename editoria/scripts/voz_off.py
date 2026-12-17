@@ -13,7 +13,7 @@ La narración manda el reloj: mide cada segmento y falla si una voz pisa a la
 siguiente (antes de mezclar). Pre-TTS, auditar_plan.py estima lo mismo.
 La API key sale de $ELEVENLABS_API_KEY (nunca en el skill ni en archivos).
 """
-import os, sys, argparse, subprocess, hashlib, re
+import math, os, sys, argparse, subprocess, hashlib, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from speech_estimate import AIRE_VOZ  # el aire de voz: la MISMA constante que
                                      # usa la prosa (auditar_mapa.py). Aqui no puede
@@ -86,14 +86,58 @@ def tts(texto, out, voz_id, model):
                 pass
 
 def duracion(path):
+    """Segundos reales del audio. Si ffprobe no puede leerlo, falla: un 0.0
+    silencioso haria creer que la voz no pisa a la siguiente."""
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                         "-of", "csv=p=0", path], capture_output=True, text=True, timeout=30)
-    if r.returncode != 0:
-        return 0.0
+    texto = (r.stdout or "").strip()
+    if r.returncode != 0 or not texto:
+        sys.exit(f"ERROR: ffprobe no pudo leer la duracion de {path}")
     try:
-        return float((r.stdout or "").strip())
+        segundos = float(texto)
     except ValueError:
-        return 0.0
+        sys.exit(f"ERROR: duracion invalida en {path}: {texto!r}")
+    if not math.isfinite(segundos) or segundos < 0:
+        sys.exit(f"ERROR: duracion invalida en {path}: {segundos!r}")
+    return segundos
+
+def _como_segundos(valor, nombre):
+    """La duracion del plan, como numero. Un texto no numerico es un error
+    del plan, no un TypeError despues de haber pagado el TTS."""
+    if valor is None:
+        return None
+    if isinstance(valor, bool):
+        sys.exit(f"ERROR: {nombre} no es una duracion en segundos: {valor!r}")
+    if isinstance(valor, str):
+        texto = valor.strip()
+        try:
+            valor = float(texto)
+        except ValueError:
+            sys.exit(f"ERROR: {nombre} no es una duracion en segundos: {texto!r}")
+    elif not isinstance(valor, (int, float)):
+        sys.exit(f"ERROR: {nombre} no es una duracion en segundos: {valor!r}")
+    if not math.isfinite(valor) or valor < 0:
+        sys.exit(f"ERROR: {nombre} no es una duracion finita >= 0: {valor!r}")
+    return float(valor)
+
+def escenas_ordenadas(escenas):
+    """Escenas por `from` numerico. Una escena que no es objeto, o sin `from`
+    numerico, es un error con su indice: no un KeyError a mitad del TTS."""
+    orden = []
+    for i, e in enumerate(escenas or []):
+        if not isinstance(e, dict):
+            sys.exit(f"ERROR: la escena {i} no es un objeto")
+        if isinstance(e.get("from"), bool):
+            sys.exit(f"ERROR: la escena {i} trae 'from' booleano")
+        try:
+            fr = float(e["from"])
+        except (KeyError, TypeError, ValueError):
+            sys.exit(f"ERROR: la escena {i} no trae 'from' numerico")
+        if not math.isfinite(fr):
+            sys.exit(f"ERROR: la escena {i} trae 'from' no finito")
+        orden.append((fr, i, e))
+    orden.sort(key=lambda t: (t[0], t[1]))
+    return [e for _, _, e in orden]
 
 def verificar_reloj(segs, duracion_video=None, tolerancia_fin=0.20):
     """La narración manda el reloj: mide cada segmento real. Si una voz pisa
@@ -112,6 +156,7 @@ def verificar_reloj(segs, duracion_video=None, tolerancia_fin=0.20):
     así que el fin de la voz es la duración CRUDA del wav MÁS el aire. Tomar
     la duración del wav como "cuándo acaba la voz" hace ver desbordes que no
     hay (o al revés)."""
+    duracion_video = _como_segundos(duracion_video, "la duracion del plan")
     errores = []
     ultimo = len(segs) - 1
     for k, (f, dl, e) in enumerate(segs):
@@ -180,7 +225,7 @@ def main():
     segs=[]
     guion=[]
     pending=[]
-    for i,e in enumerate(sorted(plan["escenas"],key=lambda s:s["from"])):
+    for i,e in enumerate(escenas_ordenadas(plan["escenas"])):
         vox=e.get("voz")
         if not vox: continue
         f=cache_path(vox, voz_id, a.model)

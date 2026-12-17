@@ -35,6 +35,20 @@ def run(cmd):
         sys.exit(f"ERROR: ffmpeg falló: {det}")
 
 
+def _reservar_backup(video):
+    """Crea el primer backup libre sin reemplazar ninguno existente."""
+    base = video + ".bak"
+    intento = 0
+    while True:
+        bak = base if intento == 0 else f"{base}.{intento}"
+        intento += 1
+        try:
+            os.link(video, bak)
+        except FileExistsError:
+            continue
+        return bak
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("video", help="mp4 de entrada")
@@ -81,7 +95,7 @@ def main():
              "-map", "[v]", "-map", "0:a?", *x264_args(18, "slow"),
              "-c:a", "copy", tmp_out])
         if args.out is None and mismo:
-            bak = args.video + ".bak"
+            bak = _reservar_backup(args.video)
             os.replace(args.video, bak)
             print(f"backup: {bak}")
         os.replace(tmp_out, out)

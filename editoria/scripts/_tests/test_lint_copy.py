@@ -60,6 +60,11 @@ class TestExtraccion(unittest.TestCase):
         e = C.extraer(_plan([{"tipo": "bento", "rotulo": "  ", "pie": "OWASP"}]))
         self.assertEqual([x["clave"] for x in e], ["pie"])
 
+    def test_items_que_no_es_lista_no_revienta(self):
+        # AUD-08 A5: items: 3 es TypeError hoy; el auditor salta lo que no es lista.
+        e = C.extraer(_plan([{"tipo": "bento", "rotulo": "OWASP", "items": 3}]))
+        self.assertEqual([x["clave"] for x in e], ["rotulo"])
+
 
 class TestAutoFit(unittest.TestCase):
     def test_titular_corto_queda_al_tamano_nominal(self):
@@ -230,6 +235,27 @@ class TestPisoUnico(unittest.TestCase):
         tam, escala = C.ajustar_texto("Fuente: informe anual del sector 2026, muestra de 1.200 empresas", "pie")
         self.assertEqual(escala, 1.0)
         self.assertEqual(C.ROLES["pie"]["lineas"], 2)
+
+
+class TestDuracionSfx(unittest.TestCase):
+    """duracion que no es un número no puede ser un traceback del float()."""
+
+    def _plan_con_sfx(self, duracion, n=1):
+        plan = _plan([{"tipo": "cartel", "from": 0, "to": 4, "texto": "Hola"}])
+        plan["duracion"] = duracion
+        plan["sfx"] = [{"sonido": "click", "t": float(i)} for i in range(n)]
+        return plan
+
+    def test_duracion_no_numerica_es_fallo(self):
+        fallos, _avisos = L.analizar(self._plan_con_sfx("veinte"))
+        self.assertTrue(any(f["ruta"] == "duracion" for f in fallos), fallos)
+
+    def test_duracion_numerica_sigue_midiendo_la_densidad(self):
+        # 10 cues en 60 s = 10/min, dentro de 8-12: no hay aviso de densidad
+        # y tampoco un fallo de duracion. El camino viejo tiene que seguir.
+        fallos, avisos = L.analizar(self._plan_con_sfx(60, n=10))
+        self.assertFalse(any(f["ruta"] == "duracion" for f in fallos), fallos)
+        self.assertFalse(any("densidad" in a["msg"] for a in avisos), avisos)
 
 
 class TestBentoDeTres(unittest.TestCase):

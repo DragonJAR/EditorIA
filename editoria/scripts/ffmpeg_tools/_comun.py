@@ -58,12 +58,13 @@ def leer_json(ruta: str, que: str = "el archivo") -> Any:
     """Carga un JSON con error CLARO si no existe o está mal formado (con
     línea y columna): un agente lee el mensaje y corrige, no un traceback."""
     if not os.path.isfile(ruta):
-        sys.exit(f"ERROR: {que} no existe: {ruta}")
+        die(f"{que} no existe: {ruta}", kind="input")
     try:
         with open(ruta, encoding="utf-8") as fh:
             return json.load(fh)
     except json.JSONDecodeError as exc:
-        sys.exit(f"ERROR: {que} no es JSON válido ({ruta}, línea {exc.lineno}, columna {exc.colno}): {exc.msg}")
+        die(f"{que} no es JSON válido ({ruta}, línea {exc.lineno}, columna {exc.colno}): {exc.msg}",
+            kind="input")
 
 
 _GRAIN_CACHE = {}
@@ -149,7 +150,8 @@ def require_tool(name: str) -> str:
     if path:
         return path
     hint = INSTALL_HINTS.get(platform.system(), "  Ver https://ffmpeg.org/download.html")
-    die(f"no se encontro '{name}' en el PATH.\nInstala FFmpeg (incluye ffprobe):\n{hint}", code=127)
+    die(f"no se encontro '{name}' en el PATH.\nInstala FFmpeg (incluye ffprobe):\n{hint}",
+        code=127, kind="missing_tool")
 
 
 def shell_quote(s: str) -> str:
@@ -163,16 +165,17 @@ def _cmdline(cmd: Sequence[str]) -> str:
 
 
 def _is_ffmpeg(cmd: Sequence[str]) -> bool:
-    return os.path.basename(cmd[0]).startswith("ffmpeg")
+    return bool(cmd) and os.path.splitext(os.path.basename(str(cmd[0])))[0].lower().startswith("ffmpeg")
 
 
-def _cleanup_partial_output(cmd: Sequence[str]) -> None:
+def _cleanup_partial_output(cmd: Sequence[str], *, existed_before: bool = False) -> None:
     """Si un ffmpeg fallo despues de abrir el contenedor de salida, borra el
-    archivo parcial para que no se confunda con un resultado valido."""
+    archivo parcial para que no se confunda con un resultado valido.
+    Nunca borra archivos preexistentes (p. ej. fallo con -n sin sobrescribir)."""
     # SOLO ffmpeg escribe salidas: en ffprobe el último argumento es la ENTRADA
     # (un probe fallido sobre un archivo corrupto o un .json lo borraba: pérdida
     # de datos). Y nunca un archivo que el comando lee (-i).
-    if not os.path.splitext(os.path.basename(str(cmd[0])))[0].lower().startswith("ffmpeg"):
+    if not _is_ffmpeg(cmd) or existed_before or "-n" in cmd[:-1]:
         return
     output = cmd[-1]
     if output in {cmd[i + 1] for i, a in enumerate(cmd[:-1]) if a == "-i"}:
@@ -200,7 +203,8 @@ def _check_no_overwrite_input(cmd: Sequence[str]) -> None:
             try:
                 if os.path.realpath(cmd[i + 1]) == out_real:
                     die(f"rechazado: la salida {output!r} es el mismo archivo que el input "
-                        f"{cmd[i + 1]!r} (ffmpeg lo sobrescribiria mientras lo lee). Usa otro -o")
+                        f"{cmd[i + 1]!r} (ffmpeg lo sobrescribiria mientras lo lee). Usa otro -o",
+                        kind="input")
             except OSError:
                 continue
 
@@ -216,13 +220,14 @@ def run(cmd: Sequence[str], *, quiet: bool = False, check: bool = True) -> subpr
         info(("[dry-run] $ " if STATE.dry_run and is_ffmpeg else "$ ") + _cmdline(cmd))
     if STATE.dry_run and is_ffmpeg:
         return subprocess.CompletedProcess(list(cmd), 0, "", "")
+    out_existed = bool(is_ffmpeg and cmd and os.path.exists(cmd[-1]))
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if proc.returncode != 0:
-        _cleanup_partial_output(cmd)
+        _cleanup_partial_output(cmd, existed_before=out_existed)
         if check:
             tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
             die(f"comando fallo (codigo {proc.returncode}): {cmd[0]}\n{tail}"
-                + _pista_libass(cmd, proc.stderr))
+                + _pista_libass(cmd, proc.stderr), kind="ffmpeg")
     return proc
 
 
@@ -374,7 +379,7 @@ def _output_failed(path: str, why: str) -> "None":
             why += " (archivo vacio borrado)"
     except OSError:
         pass
-    die(f"verificacion del output fallo: {path}: {why}")
+    die(f"verificacion del output fallo: {path}: {why}", kind="verification")
 
 
 def verify_output(path: str) -> Dict[str, Any]:
@@ -558,6 +563,18 @@ def default_output(input_path: str, suffix: str, ext: Optional[str] = None) -> s
     suf = (suffix or "").lstrip("_")
     name = f"{p.stem}_{suf}.{new_ext}" if suf else f"{p.stem}.{new_ext}"
     return str(p.with_name(name))
+
+
+def display_size(video_meta: Optional[Dict[str, Any]],
+                 default: Tuple[int, int] = (1080, 1920)) -> Tuple[int, int]:
+    """Dimensiones visibles (ancho, alto) respetando la rotacion Display Matrix (+-90/+-270)."""
+    v = video_meta or {}
+    w = v.get("width") or default[0]
+    h = v.get("height") or default[1]
+    rot = v.get("rotation") or 0
+    if abs(int(rot)) % 180 == 90:
+        return h, w
+    return w, h
 
 
 def decoder_video_args(path: str) -> List[str]:
@@ -958,7 +975,7 @@ def color_hex(value: str) -> str:
     if v.lower().startswith("0x"):
         v = v[2:]
     if not re.fullmatch(r"[0-9A-Fa-f]{6}", v):
-        die(f"el color debe ser RRGGBB, recibido '{value}'")
+        die(f"el color debe ser RRGGBB, recibido '{value}'", kind="input")
     return v.upper()
 
 
@@ -1539,18 +1556,18 @@ DEFAULTS: Dict[str, Any] = {
 
 def load_brand(path: Optional[str]) -> Dict[str, Any]:
     """Carga un brand.json (fuente, colores, defaults de subtitulos); lo que
-    falte usa los valores por defecto. None -> solo defaults."""
+    falte usa los valores por defecto. None -> solo defaults. Acepta tanto
+    una ruta como el nombre de un pack de la skill (via resolver_pack)."""
     import copy
     brand = copy.deepcopy(DEFAULTS)
     if not path:
         return brand
-    if not os.path.exists(path):
-        die(f"archivo de marca no encontrado: {path}")
+    ruta = resolver_pack(path)
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(ruta).read_text(encoding="utf-8"))
     except ValueError as exc:
-        die(f"el archivo de marca no es JSON valido: {exc}")
-    base = Path(path).resolve().parent
+        die(f"el archivo de marca no es JSON valido: {exc}", kind="input")
+    base = Path(ruta).resolve().parent
     for k, v in data.items():
         if isinstance(v, dict) and isinstance(brand.get(k), dict):
             brand[k].update(v)
@@ -1568,6 +1585,8 @@ def load_brand(path: Optional[str]) -> Dict[str, Any]:
 
 def parse_srt(path: str):
     """Lee un SRT -> lista de (inicio, fin, texto) en segundos."""
+    if not os.path.isfile(path):
+        die(f"archivo SRT no encontrado: {path}", kind="input")
     cues = []
     block = []
     with open(path, encoding="utf-8-sig") as fh:
@@ -1579,12 +1598,16 @@ def parse_srt(path: str):
         if block:
             times = next((b for b in block if "-->" in b), None)
             if times:
-                a, b = times.split("-->")
+                try:
+                    a, b = times.split("-->", 1)
+                    start, end = parse_time(a), parse_time(b.split()[0])
+                except (ValueError, IndexError) as ex:
+                    die(f"SRT invalido en {path} (linea {times!r}): {ex}", kind="input")
                 text = "\n".join(block[block.index(times) + 1:]).strip()
-                cues.append((parse_time(a), parse_time(b), text))
+                cues.append((start, end, text))
             block = []
     if not cues:
-        die(f"no se encontraron cues en {path}")
+        die(f"no se encontraron cues en {path}", kind="input")
     return cues
 
 

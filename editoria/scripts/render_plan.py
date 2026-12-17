@@ -1381,9 +1381,11 @@ def barra_h(d, x, y, ancho, alto, fraccion, color, radio=None, pista=18, min_px=
 
 def decimales_de(v):
     """Decimales con que se ESCRIBIÓ un número (3.5 -> 1, 12 -> 0, 0.25 -> 2)."""
-    if isinstance(v, int) or float(v).is_integer():
+    fv = float(v)
+    if not math.isfinite(fv) or isinstance(v, int) or fv.is_integer():
         return 0
-    return min(3, len(repr(float(v)).split(".")[1]))
+    s = f"{fv:.6f}".rstrip("0").rstrip(".")
+    return min(3, len(s.split(".")[1])) if "." in s else 0
 
 
 NUMEROS = {"miles": ".", "decimal": ","}   # separadores de toda cifra (es: como el copy del
@@ -2697,11 +2699,15 @@ def estrellas(layer, cx, cy, valor, maximo=5, tam=46, k=1.0, color=None):
         return [(x + (r if j % 2 == 0 else r * 0.45) * math.cos(-math.pi / 2 + j * math.pi / 5),
                  y + (r if j % 2 == 0 else r * 0.45) * math.sin(-math.pi / 2 + j * math.pi / 5))
                 for j in range(10)]
-    d = ImageDraw.Draw(layer)
+    bbox_e = (x0 - 2, cy - tam / 2 - 2, x0 + total + 2, cy + tam / 2 + 2)
+    sobre_capa(layer, bbox_e,
+               lambda dd, q, s: [dd.polygon(q(*estrella(x0 + i * (tam + gap) + tam / 2, cy, tam / 2)),
+                                            fill=(255, 255, 255, 40))
+                                 for i in range(maximo)],
+               ss=1)
     capa = Image.new("L", (W, H), 0); dm = ImageDraw.Draw(capa)
     for i in range(maximo):
         pts = estrella(x0 + i * (tam + gap) + tam / 2, cy, tam / 2)
-        d.polygon(pts, fill=(255, 255, 255, 40))
         dm.polygon(pts, fill=255)
     lleno = clamp01(valor / max(1, maximo)) * clamp01(k)
     corte = Image.new("L", (W, H), 0)
@@ -2807,7 +2813,9 @@ def sc_canales(ctx,e,t):
         dc.rounded_rectangle([0,0,ww,hh],radius=28,outline=(255,255,255,28),width=2)
         # icono canal (círculo con inicial) — centrado vertical exacto (62 = 124/2)
         al_ico=min(255,int(255*latido(t,c["at"]+0.8,1.5,0.08))) if junta>0.85 else 255
-        dc.ellipse([28,24,104,100],fill=ACENTO+(al_ico,))
+        sobre_capa(card,(28,24,104,100),
+                   lambda dd,q,s: dd.ellipse(q(28,24,104,100),fill=ACENTO+(255,)),
+                   ss=1,alfa=al_ico)
         # el glifo del canal (tabla GLIFOS_CANAL: WhatsApp "WA", Web un globo)
         pinta_glifo_canal(ctx,dc,c.get("canal") or c.get("nombre"),66,62,38,BLANCO,icono=c.get("icono"),tam=40)
         # el NOMBRE del canal entra con su tarjeta (sin él, 2 s de tarjetas vacías:
@@ -3086,17 +3094,27 @@ def tinta_en_caja(tam):
     from _comun import contraste
     return BLANCO if contraste(BLANCO, ACENTO) >= (3.0 if tam >= DISPLAY_MIN else 4.5) else tinta_sobre(ACENTO)
 
+def _clave_temp(temp):
+    t_ = str(temp or "").strip().lower().translate(str.maketrans("áéíóú", "aeiou"))
+    for prefijos, canon in (
+        (("calien", "hot", "alta"), "caliente"),
+        (("tib", "warm", "media"), "tibio"),
+        (("fri", "cold", "baja"), "frio"),
+    ):
+        if t_.startswith(prefijos):
+            return canon
+    return None
+
+
 def color_de_temperatura(f_):
     """Color de una temperatura de lead (tolerante: "caliente", "Hot", "frio"…):
     caliente = ACENTO, tibio = AVISO, frío = GRIS (baja prioridad: neutro).
     Un `color` explícito manda. Desconocida: neutro, nunca un KeyError."""
+    clave = _clave_temp(f_.get("temp", ""))
+    defecto = {"caliente": tuple(ACENTO), "tibio": tuple(AVISO), "frio": tuple(GRIS)}.get(clave, GRIS)
     if f_.get("color"):
-        return hex_a_rgb(f_["color"])
-    t_=str(f_.get("temp","")).lower().translate(str.maketrans("áéíóú","aeiou"))
-    for claves,col in ((("calien","hot","alta"),ACENTO),(("tib","warm","media"),AVISO),
-                       (("fri","cold","baja"),GRIS)):
-        if t_.startswith(claves): return tuple(col)
-    return GRIS
+        return _color_de(f_.get("color"), defecto)
+    return defecto
 
 def sc_leads(ctx,e,t):
     layer=Image.new("RGBA",(W,H),(0,0,0,0))
@@ -3121,11 +3139,18 @@ def sc_leads(ctx,e,t):
         yy=y0+i*paso+fy
         tarjeta(ctx,sub,zx0,yy,zx1-zx0,alto_fila)
         temp_val = f.get("temp", "")
-        es_hot = str(temp_val).lower().startswith(("calien","hot","alta"))
-        if temp_val and temp_val in at and t>=at[temp_val]:   # el resaltado se enciende fundido, no de golpe
-            ah=int(255*smoothstep(clamp01((t-at[temp_val])/0.2)))
+        clave_t = _clave_temp(temp_val)
+        es_hot = (clave_t == "caliente")
+        t_temp = next((at[k_] for k_ in (
+            temp_val,
+            clave_t,
+            {"caliente": "Caliente", "tibio": "Tibio", "frio": "Frío"}.get(clave_t),
+            {"frio": "Frio"}.get(clave_t),
+        ) if k_ and k_ in at), None)
+        if t_temp is not None and t >= t_temp:   # el resaltado se enciende fundido, no de golpe
+            ah=int(255*smoothstep(clamp01((t-t_temp)/0.2)))
             if es_hot:
-                ah=min(255, int(ah * latido(t, at[temp_val], 1.5, 0.10)))
+                ah=min(255, int(ah * latido(t, t_temp, 1.5, 0.10)))
             sobre_capa(sub, [zx0-2, yy-2, zx1+2, yy+alto_fila+2],
                        lambda dd, q, s, _ah=ah, _col=color_temp(f), yy=yy: dd.rounded_rectangle(
                            q([zx0,yy,zx1,yy+alto_fila]),radius=28*s,outline=_col+(_ah,),width=4*s))
@@ -3215,7 +3240,10 @@ def sc_pago(ctx,e,t):
         tops=apila(alturas,yy+PAD,huecos)
         for (tx,f_,col),(a_,_),y_ in zip(filas,tintas,tops):
             pon_texto(d, (W/2,y_-a_),tx,font=f_,fill=col+(ak,),anchor="ma")
-        d.line([(x+80,tops[3]),(x+cw-80,tops[3])],fill=(255,255,255,int(40*ak/255)),width=2)
+        sobre_capa(layer,(x+80,tops[3]-2,x+cw-80,tops[3]+2),
+                   lambda dd,q,s,y_=tops[3],x0_=x+80,x1_=x+cw-80: dd.line(
+                       q(x0_,y_,x1_,y_),fill=(255,255,255,int(40*ak/255)),width=2*s),
+                   ss=1)
         # botón que el cursor pulsa: el toque TIENE consecuencia (pasa a confirmado)
         bx0,bx1,by0,by1=x+cw*0.2,x+cw*0.8,tops[4],tops[4]+H_BOTON
         sc=1-0.06*math.sin(math.pi*clamp01((t-at["toque"])/0.18)) if t>=at["toque"] else 1.0
@@ -3315,14 +3343,15 @@ def sc_hoy(ctx,e,t):
     # cifra y grilla APILADAS por su caja medida y centradas en el sitio que
     # deja el rótulo (antes rotulo_y()+125 / +270: en 16:9 las tarjetas
     # tapaban media cifra y en 9:16 quedaban a 6 px)
-    f_c=ctx.fT(130,800); final=str(e["cuenta"]); tc=tinta(f_c,final,"ma")
+    f_c=ctx.fT(130,800); final=cuenta_up(0,e["cuenta"],1e9,0); tc=tinta(f_c,final,"ma")
     h_grid=filas_*(ALTO_TJ+24)-24
     libre=bajo_rotulo(rotulo_y(),aire=0,texto=e.get("rotulo"),ctx=ctx)+ESCALA["secundario"]*1.2+SEPARA   # bajo la fecha
     (c_cifra,c_grid),_=pila([tc[1]-tc[0],h_grid],libre,zy1,gap=SEPARA)
     # la cifra late en el hold (antes se congelaba al llegar al tope)
     pulso_c = latido(t, at["cuenta"] + 0.9, 1.7, 0.06) if t >= at["cuenta"] + 0.9 else 1.0
     if t>=at["cuenta"]:
-        cifra(d,(W/2,c_cifra-(tc[1]-tc[0])/2-tc[0]),str(int(e["cuenta"]*ck)),
+        txt_c=cuenta_up(0,e["cuenta"],t,at["cuenta"],progreso=ck)
+        cifra(d,(W/2,c_cifra-(tc[1]-tc[0])/2-tc[0]),txt_c,
               f_c,ACENTO+(min(255,int(255*clamp01(ck*3)*pulso_c)),),anchor="ma",final=final)
     y0=c_grid-h_grid/2
     fy = flota(t, e["from"] + 1.8, 4, 0.38)
@@ -3368,7 +3397,7 @@ def sc_recupera(ctx,e,t):
     rk=prog(t,at["cursor"],at["recupera"],smoothstep)   # una sola curva (antes ease sobre ease)
     d.rounded_rectangle([bx,by+sube,bx+bw,by+44+sube],radius=22,fill=(60,60,60,al))
     if rk>0:
-        d.rounded_rectangle([bx,by,bx+max(44,bw*rk),by+44],radius=22,fill=ACENTO+(al,))
+        d.rounded_rectangle([bx,by+sube,bx+max(44,bw*rk),by+44+sube],radius=22,fill=ACENTO+(al,))
     r_perilla = 28
     cx = lerp(bx + r_perilla, bx + bw - r_perilla, rk)
     # perilla late al completar: vida en el hold sin pop nuevo
@@ -3773,7 +3802,7 @@ def sc_gauge_anillo(ctx, e, t):
 
     # dentro: la etiqueta pequena, la cifra grande y el sufijo
     fnt_val = ctx.fT(unidad() * 0.115, 700)
-    val = cuenta_up(v0, valor, t, t_in, dur=dur_esc, progreso=g_)
+    val = cuenta_up(v0, valor, t, t_in, dur=dur_esc, progreso=prog)
     if e.get("sufijo"):
         fs = ctx.fT(unidad() * 0.042, 600)
         pon_texto(d, (cx, cy - unidad() * 0.012), val, font=fnt_val, fill=BLANCO + (255,), anchor="rm")
@@ -7826,6 +7855,8 @@ def revisar_overlay(tmpd,n,fps):
     empieza y termina vacío (no aparece de golpe ni se corta en el NLE),
     nada pinta el cuadro entero (perdería la transparencia) y todo queda
     dentro del title-safe 5%. Devuelve la lista de avisos."""
+    if n<=0:
+        return ["sin frames para revisar"]
     avisos=[]; caja=None
     def alfa(fi):
         with Image.open(f"{tmpd}/f_{fi:04d}.png") as _im:
@@ -7974,7 +8005,10 @@ def render(plan_path,plan,out,a):
               f"(--conservar-frames para dejarlos)", flush=True)
     # el render dice QUE produjo: el SKILL.md promete "1080x1920 @30fps" y el
     # agente no deberia tener que abrir ffprobe para comprobarlo
-    print(f"OK {out} · {W}x{H} @{fps}fps · h264 yuv420p · {dur:.1f}s")
+    ext_out = os.path.splitext(out)[1].lower()
+    codec_lbl = (("prores_ks yuva444p10le" if ext_out == ".mov" else "libvpx-vp9 yuva420p")
+                 if ALFA else "h264 yuv420p")
+    print(f"OK {out} · {W}x{H} @{fps}fps · {codec_lbl} · {dur:.1f}s")
 
 def _borrar_frames(tmpd):
     """Borra la carpeta de frames de un render terminado y devuelve los bytes
@@ -8017,7 +8051,8 @@ def muestra(tipo):
     única de ejemplos para galería, banco, validador y mensajes de error."""
     if not _MUESTRAS:
         ruta=os.path.join(os.path.dirname(os.path.abspath(__file__)),"escenas_muestra.json")
-        _MUESTRAS.update(json.load(open(ruta,encoding="utf-8"))["escenas"])
+        with open(ruta,encoding="utf-8") as _fh:
+            _MUESTRAS.update(json.load(_fh)["escenas"])
     return _MUESTRAS.get(tipo)
 
 def _escalar_t(v,k,t0):
@@ -8248,11 +8283,8 @@ def preparar_escenas(ctx,plan):
     puerta para render_plan y medir_animacion --plan."""
     aplicar_globales(plan)
     datos=resolver_datos(plan)
-    escenas=sorted((completar_escena(e,i) for i,e in enumerate(plan["escenas"])),key=lambda s:s["from"])
-    if datos:
-        for i,e in enumerate(escenas):
-            resuelto=_recorrer_datos(e,datos,i,e)
-            e.clear(); e.update(resuelto)
+    escenas_brutas=[_recorrer_datos(e,datos,i,e) for i,e in enumerate(plan["escenas"])]
+    escenas=sorted((completar_escena(e,i) for i,e in enumerate(escenas_brutas)),key=lambda s:s["from"])
     # el dial no salta entre beats: cada escena de gauge arranca en el valor
     # de la anterior (salvo que el plan lo diga). El plan puede declarar
     # `valor_desde` para romper la cadena a proposito.
@@ -8308,7 +8340,8 @@ def sustituir(nodo,fila,faltan):
 
 def leer_tabla(ruta):
     if ruta.lower().endswith(".json"):
-        filas=json.load(open(ruta,encoding="utf-8"))
+        with open(ruta,encoding="utf-8") as _fh:
+            filas=json.load(_fh)
         if isinstance(filas,dict): filas=filas.get("filas",[])
         return filas
     import csv
@@ -8846,6 +8879,7 @@ def main():
     a=ap.parse_args()
     if not a.out and not a.preview:
         ap.error("falta -o/--out (usa --preview si lo que quieres es mirar el plan sin renderizarlo)")
+    hoja_explicita = a.hoja
     if a.preview and not a.hoja:
         _base=os.path.splitext(a.out or os.path.basename(a.plan))[0]
         a.hoja=_base+".preview.jpg"
@@ -8872,11 +8906,11 @@ def main():
         if faltan:
             sys.exit(f"ERROR fila {n_}: el plan usa {{{', '.join(sorted(faltan))}}} y la tabla "
                      f"no tiene esa(s) columna(s): {', '.join(fila)}")
-        if out==a.out and len(sel)>1:
-            if a.out is None:
-                out=f"{os.path.splitext(os.path.basename(a.plan))[0]}_{n_:03d}.preview.mp4"
-            else:
-                b,ext=os.path.splitext(a.out); out=f"{b}_{n_:03d}{ext}"
+        if out is None:
+            _b_plan=os.path.splitext(os.path.basename(a.plan))[0]
+            out=f"{_b_plan}_{n_:03d}.preview.mp4" if len(sel)>1 else f"{_b_plan}.preview.mp4"
+        elif out==a.out and len(sel)>1:
+            b,ext=os.path.splitext(a.out); out=f"{b}_{n_:03d}{ext}"
         medios_o_morir(p_,base,f"la fila {n_}")
         trabajos.append((n_,p_,out))
     print(f"plantilla × {len(trabajos)} fila(s) de {a.datos}",flush=True)
@@ -8884,6 +8918,8 @@ def main():
         ruta=f"{out}.plan.json"   # el plan resuelto queda junto al video (reproducible)
         with open(ruta,"w",encoding="utf-8") as _fh:
             json.dump(p_,_fh,ensure_ascii=False,indent=1)
+        if a.preview and not hoja_explicita and len(trabajos)>1:
+            a.hoja=os.path.splitext(out)[0]+".preview.jpg"
         print(f"— fila {n_}: {out}",flush=True)
         render(ruta,p_,out,a)
 

@@ -44,6 +44,13 @@ BURST_WIN = 1.5        # ventana de ráfaga en segundos
 BURST_COUNT = 3        # cambios grandes mínimos dentro de la ventana
 
 
+def _tiempo(v):
+    """Igual que auditar_plan._t_num: int/float, nunca bool. None si no es número."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return float(v)
+
+
 def frame_diffs(video):
     """Devuelve (fps_muestreo, diffs[]) entre cuadros consecutivos a 320px."""
     cmd = ["ffmpeg", "-v", "error", "-i", video,
@@ -60,7 +67,13 @@ def frame_diffs(video):
     parts = probe.stdout.strip().split(",")
     if probe.returncode != 0 or len(parts) < 2 or not parts[0] or not parts[1]:
         return 6.0, np.array([], dtype=np.float32)
-    w, h = int(parts[0]), int(parts[1])
+    try:
+        w, h = int(parts[0]), int(parts[1])
+    except ValueError:
+        # ffprobe escribe "N/A" cuando el stream no tiene ancho. Es el mismo
+        # «sin medir» que un probe fallido: int() aquí era un traceback y la
+        # pieza no llegaba al veredicto.
+        return 6.0, np.array([], dtype=np.float32)
     h320 = max(1, round(h * 320 / max(1, w)))
     n = len(raw) // (320 * h320)
     if n < 2:
@@ -168,8 +181,19 @@ def main():
                      'por comas (ej. 0,1.6,3.0,4.8). Valor recibido: '
                      f'"{a.cortes}"')
     elif plan and plan.get("escenas"):
-        escenas = sorted(plan["escenas"], key=lambda x: x.get("from", 0))
-        cortes = [s["from"] for s in escenas] + [max(s.get("to", 0) for s in escenas)]
+        # auditar_plan ya rechaza una escena sin from/to numérico. Aquí el
+        # sort usaba .get y el corte leía s["from"]: un plan mal formado
+        # moría con KeyError en vez de decir qué falta.
+        crudas = plan["escenas"]
+        escenas = [e for e in crudas if isinstance(e, dict)] if isinstance(crudas, list) else None
+        if escenas is None or any(_tiempo(e.get("from")) is None or _tiempo(e.get("to")) is None
+                                  for e in escenas):
+            sys.exit("ERROR: cada escena del plan necesita from/to numéricos")
+        if not escenas:
+            cortes = auto_cortes(a.video)
+        else:
+            pares = sorted((_tiempo(e["from"]), _tiempo(e["to"])) for e in escenas)
+            cortes = [fr for fr, _ in pares] + [max(to for _, to in pares)]
     else:
         cortes = auto_cortes(a.video)
     if len(cortes) < 2:
@@ -189,38 +213,48 @@ def main():
         comprobar("cadencia", cv >= CV_MIN,
                   f"CV={cv:.2f} (min {CV_MIN}) en {len(durs)} tomas")
 
-    quiet = diffs < STILL_THRESH
-    still_frac = float(quiet.mean())
-    if footage_vivo:
-        # Una pieza sobre planos reales que siempre se mueven no tiene el
-        # silencio visual que compone una pieza de motion graphics: no es un
-        # defecto de la pieza, es que el minimo no aplica a este concepto
-        # (el mismo caso que la rafaga, que ya es un WARN cuando el concepto
-        # no la pide). Los demas minimos se siguen midiendo igual.
-        leg("quietud", "N/A", f"{still_frac:.0%} cuadros quietos — no aplica sobre "
-                              "footage vivo (el silencio visual lo compone el piece)")
+    if len(diffs) < 1:
+        # frame_diffs ya no revienta: devuelve el array vacío. mean() de ese
+        # array es NaN y nan >= 0.25 es falso, así que quietud y pausa salían
+        # FAIL de una medición que no ocurrió. Es el mismo SIN MEDIR de la
+        # cadencia, no un defecto de la pieza.
+        for nombre in ("quietud", "pausa", "ráfaga"):
+            leg(nombre, "SIN MEDIR",
+                "sin cuadros que comparar — no se pudo muestrear el video")
+            sin_medir.append(nombre)
     else:
-        comprobar("quietud", still_frac >= STILL_MIN,
-                  f"{still_frac:.0%} cuadros quietos (min {STILL_MIN:.0%})")
+        quiet = diffs < STILL_THRESH
+        still_frac = float(quiet.mean())
+        if footage_vivo:
+            # Una pieza sobre planos reales que siempre se mueven no tiene el
+            # silencio visual que compone una pieza de motion graphics: no es un
+            # defecto de la pieza, es que el minimo no aplica a este concepto
+            # (el mismo caso que la rafaga, que ya es un WARN cuando el concepto
+            # no la pide). Los demas minimos se siguen midiendo igual.
+            leg("quietud", "N/A", f"{still_frac:.0%} cuadros quietos — no aplica sobre "
+                                  "footage vivo (el silencio visual lo compone el piece)")
+        else:
+            comprobar("quietud", still_frac >= STILL_MIN,
+                      f"{still_frac:.0%} cuadros quietos (min {STILL_MIN:.0%})")
 
-    # pausa más larga: racha de cuadros quietos consecutivos
-    best = cur = 0
-    for q in quiet:
-        cur = cur + 1 if q else 0
-        best = max(best, cur)
-    stretch = best / fps
-    if footage_vivo:
-        leg("pausa", "N/A", f"pausa más larga {stretch:.1f}s — no aplica sobre "
-                            "footage vivo (el silencio visual lo compone el piece)")
-    else:
-        comprobar("pausa", stretch >= QUIET_STRETCH_MIN,
-                  f"pausa más larga {stretch:.1f}s (min {QUIET_STRETCH_MIN:.0f}s)")
+        # pausa más larga: racha de cuadros quietos consecutivos
+        best = cur = 0
+        for q in quiet:
+            cur = cur + 1 if q else 0
+            best = max(best, cur)
+        stretch = best / fps
+        if footage_vivo:
+            leg("pausa", "N/A", f"pausa más larga {stretch:.1f}s — no aplica sobre "
+                                "footage vivo (el silencio visual lo compone el piece)")
+        else:
+            comprobar("pausa", stretch >= QUIET_STRETCH_MIN,
+                      f"pausa más larga {stretch:.1f}s (min {QUIET_STRETCH_MIN:.0f}s)")
 
-    big = diffs > BIG_THRESH
-    win = max(1, int(BURST_WIN * fps))
-    bursts = sum(1 for i in range(len(big) - win + 1) if big[i:i + win].sum() >= BURST_COUNT)
-    leg("ráfaga", "PASS" if bursts > 0 else "WARN",
-        f"{bursts} ventana(s) con ≥{BURST_COUNT} cambios grandes en {BURST_WIN}s")
+        big = diffs > BIG_THRESH
+        win = max(1, int(BURST_WIN * fps))
+        bursts = sum(1 for i in range(len(big) - win + 1) if big[i:i + win].sum() >= BURST_COUNT)
+        leg("ráfaga", "PASS" if bursts > 0 else "WARN",
+            f"{bursts} ventana(s) con ≥{BURST_COUNT} cambios grandes en {BURST_WIN}s")
 
     if fallos:
         print("RESULTADO:", "FAIL — revisar " + "/".join(fallos)

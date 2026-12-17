@@ -64,6 +64,10 @@ def cargar(ruta=DATOS):
         return json.load(fh)
 
 
+def _datos(datos):
+    return cargar() if datos is None else datos
+
+
 def _cargar_efectos():
     with open(DATOS_EFECTOS, encoding="utf-8") as fh:
         return json.load(fh)
@@ -83,12 +87,23 @@ def _tecnicas(datos):
     return list((datos or {}).get("tecnicas") or [])
 
 
+_MOTORES_EXT_CACHE = (None, None)
+
+
 def _ids_motores_externos():
     """Ids clone-on-demand (manim / handraw-estilo / pintura-cpu). Fuente única."""
+    global _MOTORES_EXT_CACHE
     if not os.path.isfile(DATOS_MOTORES_EXT):
         return set()
+    mtime = os.path.getmtime(DATOS_MOTORES_EXT)
+    if _MOTORES_EXT_CACHE[0] == mtime and _MOTORES_EXT_CACHE[1] is not None:
+        return set(_MOTORES_EXT_CACHE[1])
     with open(DATOS_MOTORES_EXT, encoding="utf-8") as fh:
-        return {m["id"] for m in (json.load(fh).get("motores") or []) if m.get("id")}
+        ids = frozenset(
+            m["id"] for m in (json.load(fh).get("motores") or []) if m.get("id")
+        )
+    _MOTORES_EXT_CACHE = (mtime, ids)
+    return set(ids)
 
 
 def _producir_tecnica(fila):
@@ -189,8 +204,8 @@ def catalogo():
 
 def familias(datos=None):
     """{intencion: [escenas]} — subset del plan; compat con auditar/clonar."""
-    datos = datos or cargar()
-    return {i["id"]: list(i["escenas"]) for i in datos["intenciones"]}
+    datos = _datos(datos)
+    return {i["id"]: list(i["escenas"]) for i in datos.get("intenciones", [])}
 
 
 def intencion_de(tipo, datos=None):
@@ -229,79 +244,31 @@ def opciones(intencion, datos=None, efectos=None, gestos=None, captions=None):
     Cada fila dice cuándo, cuándo no, cómo pedirla y qué perillas la adaptan.
     El motor es metadato interno, no un menú.
     """
-    datos = datos or cargar()
+    datos = _datos(datos)
     fams = familias(datos)
     if intencion not in fams:
         raise ValueError(f"intención desconocida: {intencion} "
                          f"(válidas: {', '.join(fams)})")
     out = []
-    detalle = (datos or {}).get("detalle_escenas") or {}
+    detalle = datos.get("detalle_escenas") or {}
     for e in fams[intencion]:
         fila = _fila_escena(e, detalle.get(e) or {}, None,
                             [a for a, d in alias_escenas(datos).items() if d == e])
         fila.pop("intenciones")
         fila["intencion"] = intencion
         out.append(fila)
-    for eid, fila in _opciones_efecto(efectos).items():
+    for fila in _opciones_efecto(efectos).values():
         if intencion not in (fila.get("intenciones") or []):
             continue
-        preferir = fila.get("preferir", "externo")
-        motor = MOTOR_NATIVO if preferir == "nativo" else MOTOR_EFECTO
-        out.append({
-            "id": eid,
-            "motor": motor,
-            "intencion": intencion,
-            "firma": fila.get("firma", ""),
-            "preferir": preferir,
-            "nativo": fila.get("nativo"),
-            "producir": (
-                fila.get("nativo") if preferir == "nativo"
-                else f"python3 scripts/efectos_talking_head.py receta --fx {eid}"
-            ),
-            "aliases": fila.get("aliases", []),
-            "keywords": fila.get("keywords", []),
-            "ocasion": fila.get("ocasion", ""),
-            "no_usar": str(fila.get("no_usar") or "").strip(),
-            "pedido": f"repertorio.py resolver --id {eid}",
-            "perillas": _perillas(fila.get("adaptar")),
-        })
-    for gid, fila in _opciones_gesto(gestos).items():
+        out.append(_opcion_efecto(fila, intencion))
+    for fila in _opciones_gesto(gestos).values():
         if intencion not in (fila.get("intenciones") or []):
             continue
-        motor_prod = fila.get("motor", "plan")
-        out.append({
-            "id": gid,
-            "motor": MOTOR_GESTO,
-            "intencion": intencion,
-            "firma": fila.get("firma", ""),
-            "motor_produccion": motor_prod,
-            "motores_alt": fila.get("motores_alt", []),
-            "producir": fila.get("adaptar", f"gesto `{gid}` sobre la escena elegida"),
-            "aliases": fila.get("aliases", []),
-            "keywords": fila.get("keywords", []),
-            "empleo": fila.get("empleo", []),
-            "ocasion": fila.get("ocasion", ""),
-            "no_usar": str(fila.get("no_usar") or "").strip(),
-            "pedido": f"repertorio.py resolver --id {gid}",
-            "perillas": _perillas(fila.get("numeros"), fila.get("adaptar")),
-        })
-    for cid, fila in _opciones_caption(captions).items():
+        out.append(_opcion_gesto(fila, intencion))
+    for fila in _opciones_caption(captions).values():
         if intencion not in (fila.get("intenciones") or []):
             continue
-        out.append({
-            "id": cid,
-            "motor": MOTOR_CAPTION,
-            "intencion": intencion,
-            "firma": fila.get("firma", ""),
-            "preferir": fila.get("preferir"),
-            "producir": _producir_caption(fila),
-            "aliases": fila.get("aliases", []),
-            "keywords": fila.get("keywords", []),
-            "ocasion": fila.get("ocasion", ""),
-            "no_usar": str(fila.get("no_usar") or "").strip(),
-            "pedido": f"repertorio.py resolver --id {cid}",
-            "perillas": _perillas(fila.get("adaptar")),
-        })
+        out.append(_opcion_caption(fila, intencion))
     for fila in _tecnicas(datos):
         if intencion not in (fila.get("intenciones") or []):
             continue
@@ -311,14 +278,14 @@ def opciones(intencion, datos=None, efectos=None, gestos=None, captions=None):
 
 def familias_opciones(datos=None, efectos=None, gestos=None, captions=None):
     """{intencion: [ids de opción]} — catálogo único por intención."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
     return {
         i["id"]: [o["id"] for o in opciones(
             i["id"], datos, efectos, gestos, captions)]
-        for i in datos["intenciones"]
+        for i in datos.get("intenciones", [])
     }
 
 
@@ -326,17 +293,17 @@ def alias_escenas(datos=None):
     """{nombre que un agente probaría: tipo del motor} («barras» → bars,
     «cita» → quote). Fuente única: `alias_escenas` de repertorio.json; la usan
     `resolver` y `auditar_plan.sugerir_tipo`."""
-    return dict((datos or cargar()).get("alias_escenas") or {})
+    return dict(_datos(datos).get("alias_escenas") or {})
 
 
 def catalogo_opciones(datos=None, efectos=None, gestos=None, captions=None):
     """Todas las opciones indexadas por id (primera ocurrencia gana el detalle)."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
     out = {}
-    for i in datos["intenciones"]:
+    for i in datos.get("intenciones", []):
         for o in opciones(i["id"], datos, efectos, gestos, captions):
             if o["id"] not in out:
                 out[o["id"]] = o
@@ -446,12 +413,11 @@ def _norm_token(s):
     return re.sub(r"[-_]+", "", (s or "").strip().casefold())
 
 
-def _opcion_efecto(e):
+def _opcion_efecto(e, intencion=None):
     preferir = e.get("preferir", "externo")
-    return {
+    out = {
         "id": e["id"],
         "motor": MOTOR_NATIVO if preferir == "nativo" else MOTOR_EFECTO,
-        "intenciones": e.get("intenciones", []),
         "firma": e.get("firma", ""),
         "preferir": preferir,
         "nativo": e.get("nativo"),
@@ -459,43 +425,62 @@ def _opcion_efecto(e):
             e.get("nativo") if preferir == "nativo"
             else f"python3 scripts/efectos_talking_head.py receta --fx {e['id']}"
         ),
+        "aliases": e.get("aliases", []),
+        "keywords": e.get("keywords", []),
         "ocasion": e.get("ocasion", ""),
         "no_usar": str(e.get("no_usar") or "").strip(),
         "pedido": f"repertorio.py resolver --id {e['id']}",
         "perillas": _perillas(e.get("adaptar")),
     }
+    if intencion is not None:
+        out["intencion"] = intencion
+    else:
+        out["intenciones"] = e.get("intenciones", [])
+    return out
 
 
-def _opcion_gesto(t):
-    return {
+def _opcion_gesto(t, intencion=None):
+    out = {
         "id": t["id"],
         "motor": MOTOR_GESTO,
-        "intenciones": t.get("intenciones", []),
         "firma": t.get("firma", ""),
         "motor_produccion": t.get("motor", "plan"),
         "motores_alt": t.get("motores_alt", []),
-        "producir": t.get("adaptar", ""),
+        "producir": t.get("adaptar", f"gesto `{t['id']}` sobre la escena elegida"),
+        "aliases": t.get("aliases", []),
+        "keywords": t.get("keywords", []),
         "empleo": t.get("empleo", []),
         "ocasion": t.get("ocasion", ""),
         "no_usar": str(t.get("no_usar") or "").strip(),
         "pedido": f"repertorio.py resolver --id {t['id']}",
         "perillas": _perillas(t.get("numeros"), t.get("adaptar")),
     }
+    if intencion is not None:
+        out["intencion"] = intencion
+    else:
+        out["intenciones"] = t.get("intenciones", [])
+    return out
 
 
-def _opcion_caption(c):
-    return {
+def _opcion_caption(c, intencion=None):
+    out = {
         "id": c["id"],
         "motor": MOTOR_CAPTION,
-        "intenciones": c.get("intenciones", []),
         "firma": c.get("firma", ""),
         "preferir": c.get("preferir"),
         "producir": _producir_caption(c),
+        "aliases": c.get("aliases", []),
+        "keywords": c.get("keywords", []),
         "ocasion": c.get("ocasion", ""),
         "no_usar": str(c.get("no_usar") or "").strip(),
         "pedido": f"repertorio.py resolver --id {c['id']}",
         "perillas": _perillas(c.get("adaptar")),
     }
+    if intencion is not None:
+        out["intencion"] = intencion
+    else:
+        out["intenciones"] = c.get("intenciones", [])
+    return out
 
 
 def _fila_escena_resuelta(sid, datos):
@@ -513,7 +498,7 @@ def resolver(nombre, datos=None, efectos=None, gestos=None, captions=None):
     en `pasos`; un efecto `checklist` no cae en `constancia`). Escenas:
     casefold y `_` ≡ `-` (`Bars`, `rotulo-inferior`, `orb-open`).
     """
-    datos = datos or cargar()
+    datos = _datos(datos)
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
@@ -617,7 +602,7 @@ def _score_opcion(texto, tokens, op):
 def sugerir_pedido(pedido, datos=None, efectos=None, gestos=None, captions=None,
                    limite=5, intencion=None):
     """Top-N del catálogo único emparejando el pedido (sustituye el CLI paralelo)."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
@@ -646,9 +631,21 @@ def sugerir_pedido(pedido, datos=None, efectos=None, gestos=None, captions=None,
     return [o for _, o in scored[:limite]]
 
 
+def _validar_conteo(bloque, n_real, etiqueta, malos):
+    if "conteo" not in bloque:
+        return
+    try:
+        esperado = int(bloque["conteo"])
+    except (TypeError, ValueError):
+        malos.append(f"{etiqueta}: conteo inválido ({bloque.get('conteo')!r})")
+        return
+    if n_real != esperado:
+        malos.append(f"{etiqueta}: conteo={bloque.get('conteo')} pero hay {n_real}")
+
+
 def validar(datos=None, tipos=None, efectos=None, gestos=None, captions=None):
     """Problemas del repertorio unificado (lista vacía = sano)."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
@@ -698,8 +695,7 @@ def validar(datos=None, tipos=None, efectos=None, gestos=None, captions=None):
             malos.append(f"efecto '{eid}': sin no_usar")
         if not str(e.get("adaptar") or "").strip():
             malos.append(f"efecto '{eid}': sin perillas (adaptar)")
-    if efectos.get("conteo") and len(fx_ids) != int(efectos["conteo"]):
-        malos.append(f"efectos: conteo={efectos.get('conteo')} pero hay {len(fx_ids)}")
+    _validar_conteo(efectos, len(fx_ids), "efectos", malos)
 
     # gestos: igual
     g_ids = set()
@@ -723,8 +719,7 @@ def validar(datos=None, tipos=None, efectos=None, gestos=None, captions=None):
             malos.append(f"gesto '{gid}': sin no_usar")
         if not _perillas(t.get("numeros"), t.get("adaptar")):
             malos.append(f"gesto '{gid}': sin perillas")
-    if gestos.get("conteo") and len(g_ids) != int(gestos["conteo"]):
-        malos.append(f"gestos: conteo={gestos.get('conteo')} pero hay {len(g_ids)}")
+    _validar_conteo(gestos, len(g_ids), "gestos", malos)
 
     # captions: igual
     cap_ids = set()
@@ -748,10 +743,7 @@ def validar(datos=None, tipos=None, efectos=None, gestos=None, captions=None):
             malos.append(f"caption '{cid}': sin no_usar")
         if not str(c.get("adaptar") or "").strip():
             malos.append(f"caption '{cid}': sin perillas (adaptar)")
-    if captions.get("conteo") and len(cap_ids) != int(captions["conteo"]):
-        malos.append(
-            f"captions: conteo={captions.get('conteo')} pero hay {len(cap_ids)}"
-        )
+    _validar_conteo(captions, len(cap_ids), "captions", malos)
 
     for sid in sorted(tipos):
         det = (datos.get("detalle_escenas") or {}).get(sid) or {}
@@ -887,7 +879,7 @@ def elegir(intenciones, evitar=(), semilla=0, datos=None, completo=False,
     `escena` se rellena cuando motor=escena (alias de opcion) para no
     romper consumidores que leen la clave antigua.
     """
-    datos = datos or cargar()
+    datos = _datos(datos)
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
@@ -985,7 +977,7 @@ MARCA_TABLA_FIN = "<!-- REPERTORIO_TABLA_FIN -->"
 def tabla_markdown(datos=None):
     """La tabla §2b: escenas del plan por intención (subset; el catálogo
     completo se lista con `repertorio.py listar`)."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     lineas = [
         "| intencion | familia (rota segun el argumento y la pieza anterior) |",
         "|---|---|",
@@ -1021,7 +1013,7 @@ def parsear_tabla_prosa(texto):
 
 def diff_tabla_prosa(texto, datos=None):
     """Problemas si la prosa §2b no coincide con repertorio.json."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     esperada = {i["id"]: list(i["escenas"]) for i in datos["intenciones"]}
     if MARCA_TABLA_INI not in texto or MARCA_TABLA_FIN not in texto:
         return ["references/intencion-escena.md: faltan los marcadores "
@@ -1087,7 +1079,7 @@ def _otras_dimensiones():
 
 
 def _resumen_conteos(datos=None, efectos=None, gestos=None, captions=None):
-    datos = datos or cargar()
+    datos = _datos(datos)
     efectos = efectos if efectos is not None else _cargar_efectos()
     gestos = gestos if gestos is not None else _cargar_gestos()
     captions = captions if captions is not None else _cargar_captions()
@@ -1220,7 +1212,7 @@ def main():
         pedido = (a.pedido or "").strip()
         ints = [s.strip() for s in a.intenciones.split(",") if s.strip()]
         if not ints and not pedido:
-            print("ERROR: hace falta --intenciones y/o --pedido")
+            print("ERROR: hace falta --intenciones y/o --pedido", file=sys.stderr)
             return 1
         if not ints and pedido:
             hits = sugerir_pedido(pedido, limite=a.limite)
@@ -1246,7 +1238,7 @@ def main():
             mano = elegir(ints, evitar=evitar, semilla=a.semilla,
                           completo=a.completo, pedido=pedido or None)
         except ValueError as ex:
-            print(f"ERROR: {ex}")
+            print(f"ERROR: {ex}", file=sys.stderr)
             return 1
         if a.json:
             print(json.dumps({"mano": mano, "evitados": sorted(evitar),

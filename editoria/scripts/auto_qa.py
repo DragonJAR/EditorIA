@@ -115,14 +115,26 @@ def detectar(muestras, dur, ignorar_inicio=0.0, ignorar_fin=0.0):
 
 
 def frames_finos(video):
-    """Todos los frames a 64x36 en gris (uint8: 1 h de video = ~250 MB, no 1 GB)."""
+    """Todos los frames a 64x36 en gris (uint8: 1 h de video = ~250 MB, no 1 GB).
+
+    El mismo corte que muestras_video: si ffmpeg falla, o no deja dos cuadros,
+    no hay un análisis limpio. Una lista vacía aquí era «sin fotosensibilidad».
+    """
     import numpy as np
     meta = probe(video)
-    fps = meta["video"].get("fps") or 30.0
+    v = meta.get("video") if isinstance(meta, dict) else None
+    if not isinstance(v, dict):
+        die(f"ffmpeg no pudo leer {video}")
+    fps = v.get("fps") or 30.0
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-vf", "scale=64:36",
                         "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True)
+    if r.returncode != 0:
+        die(f"ffmpeg no pudo leer {video}")
     arr = np.frombuffer(r.stdout, dtype=np.uint8)
-    return fps, arr[: len(arr) // 2304 * 2304].reshape(-1, 36, 64)
+    frames = arr[: len(arr) // 2304 * 2304].reshape(-1, 36, 64)
+    if len(frames) < 2:
+        die(f"ffmpeg no devolvió cuadros suficientes de {video}")
+    return fps, frames
 
 
 def _por_bloques(fr, fn, bloque=4096):
@@ -175,6 +187,8 @@ def sobresaltos(video, tiempos, dur):
     import numpy as np
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-vn", "-ac", "1", "-ar", "8000",
                         "-f", "s16le", "-"], capture_output=True)
+    if r.returncode != 0:
+        die(f"ffmpeg no pudo leer el audio de {video}")
     raw_a = r.stdout[: len(r.stdout) // 2 * 2]
     x = np.frombuffer(raw_a, dtype=np.int16).astype(np.float32) / 32768
     if len(x) < 8000:
@@ -196,7 +210,7 @@ def analisis_fino(video, dur, loop=False, con_audio=True):
     defectos = []
     fps, fr = frames_finos(video)
     if len(fr) < 2:
-        return defectos
+        die(f"ffmpeg no devolvió cuadros suficientes de {video}")
     tramos = []   # ventanas solapadas (y de varias regiones) = un solo tramo
     for t0, t1, n in sorted(destellos(fr, fps)):
         if tramos and t0 <= tramos[-1][1] + 0.05:

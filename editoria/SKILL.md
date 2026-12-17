@@ -133,12 +133,13 @@ Before writing the scenes, write the argument: one claim per scene with the proo
 Then pick from the **one catalog by intent, not by provenance**: `references/intencion-escena.md` is the reverse index (what the client asks for → which option → how to produce). `scripts/repertorio.py` is the single choice surface (plan scenes + face-track overlays + UI gestures + caption identities). `scripts/demo_plan.json` is one worked example, not the template — deal the hand first, then let the argument adjust it. For any option, `repertorio.py resolver --id …` says how to produce.
 
 ```bash
-python scripts/repertorio.py sugerir --intenciones gancho,dato,proceso,cierre --anterior ../previous-piece/plan.json
-python scripts/repertorio.py sugerir --pedido "reels orbitando mi cara / cascada suave de cards"
+python scripts/repertorio.py listar --todo
+python scripts/repertorio.py sugerir --intenciones gancho,dato,proceso,cierre --completo --anterior ../previous-piece/plan.json
+python scripts/repertorio.py sugerir --pedido "reels orbitando mi cara / vhs / dibujado"
 python scripts/repertorio.py resolver --id orbit
 ```
 
-`sugerir --intenciones` rotates each intent's **plan-scene** family by default and avoids previous pieces' types; `--pedido` scores the full family; `--completo` rotates it. When a family is exhausted it says so (`reutilizada`). Declare intents and `no_aplica` in the plan; verify with `python scripts/repertorio.py cobertura plan.json`. Audit against the previous piece too — without `--anterior` the auditor sees only inside this piece:
+`sugerir --intenciones` rotates plan scenes; `--completo` rotates all 140 options (scenes, effects, gestures, captions, techniques); `--pedido` scores all; `listar --todo` adds palettes, directions, tones and SFX. When exhausted it says `reutilizada`. Declare intents and `no_aplica` in the plan; verify with `python scripts/repertorio.py cobertura plan.json`. Audit against the previous piece too:
 
 ```bash
 python scripts/auditar_plan.py plan.json --anterior ../previous-piece/plan.json
@@ -281,7 +282,7 @@ This is the other half of the editing path: the user brings a video (file or lin
 - **Metrics and validation**:
   - Triggering: >=90% on relevant video requests, 0% on unrelated tasks.
   - Execution: 0 failed tool calls per workflow.
-  - Consistency: `python scripts/validate_skill.py` exits 0 and unit tests in `scripts/_tests/` (95 suites) pass via `python3 -m unittest discover -s scripts/_tests`.
+  - Consistency: `python scripts/validate_skill.py` exits 0 and unit tests in `scripts/_tests/` (98 suites) pass via `python3 -m unittest discover -s scripts/_tests`.
 
 ## Examples
 

@@ -17,9 +17,10 @@ Run with: python3 -m unittest discover -s SKILL/scripts/_tests
 
 import importlib.util
 import os
-import sys
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -309,6 +310,106 @@ class TestConteoDelEncabezado(unittest.TestCase):
         mod._chequear_conteos(problemas)
         self.assertEqual(problemas, [],
                          f"el encabezado de mapa.md esta viejo: {problemas}")
+
+
+class TestAud08Medicion(unittest.TestCase):
+    """Regresiones de AUD-08 que no tienen suite propia en la lista de FIX-04."""
+
+    def test_metricas_sin_dos_cuadros_no_revienta_en_numpy(self):
+        import numpy as np
+        sys.path.insert(0, SCRIPTS)
+        import medir_animacion as M
+        for forma in ((0, 64, 64), (1, 64, 64)):
+            with self.assertRaises(RuntimeError):
+                M.metricas(np.zeros(forma, dtype=np.float32), 30, 0.0)
+
+    def test_frames_finos_rotos_no_son_un_analisis_limpio(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "v.mp4")
+            subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                 "-i", "color=c=black:s=64x36:d=0.4:r=10",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", video],
+                check=True, capture_output=True, timeout=60)
+            sys.path.insert(0, SCRIPTS)
+            import auto_qa
+            malo = subprocess.CompletedProcess([], 1, b"", b"fail")
+            # probe usa el mismo subprocess.run: se fija aparte para que el
+            # fallo sea el de la decodificación, no el de ffprobe.
+            with mock.patch.object(auto_qa, "probe", return_value={"video": {"fps": 10.0}}), \
+                 mock.patch.object(auto_qa.subprocess, "run", return_value=malo):
+                with self.assertRaises(SystemExit):
+                    auto_qa.analisis_fino(video, 0.4, con_audio=False)
+
+    def test_sobresaltos_rotos_no_son_lista_vacia(self):
+        from unittest import mock
+        sys.path.insert(0, SCRIPTS)
+        import auto_qa
+        malo = subprocess.CompletedProcess([], 1, b"", b"fail")
+        with mock.patch.object(auto_qa.subprocess, "run", return_value=malo):
+            with self.assertRaises(SystemExit):
+                auto_qa.sobresaltos("video.mp4", [1.5], 3.0)
+
+    def _tono(self, ruta, segundos=2):
+        import math
+        import struct
+        import wave
+        sr = 8000
+        n = sr * segundos
+        with wave.open(ruta, "w") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(b"".join(
+                struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / sr)))
+                for i in range(n)))
+
+    def _mezcla(self, *args):
+        return subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "medir_mezcla.py"), *args],
+            capture_output=True, text=True, timeout=60)
+
+    def test_ventanas_fuera_de_rango_no_miden_toda_la_pieza_como_habla(self):
+        with tempfile.TemporaryDirectory() as d:
+            tono = os.path.join(d, "tono.wav")
+            self._tono(tono)
+            ventanas = os.path.join(d, "fuera.json")
+            with open(ventanas, "w", encoding="utf-8") as fh:
+                fh.write("[[100, 120]]")
+            r = self._mezcla("-v", tono, "-m", tono, "--ventanas", ventanas,
+                             "--inicio", "0", "--fin", "2")
+        texto = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, texto)
+        self.assertIn("no se solapan", texto)
+        self.assertNotIn("OK mezcla", r.stdout)
+
+    def test_ventanas_que_pisan_el_audio_siguen_midiendo(self):
+        with tempfile.TemporaryDirectory() as d:
+            tono = os.path.join(d, "tono.wav")
+            self._tono(tono)
+            ventanas = os.path.join(d, "ok.json")
+            with open(ventanas, "w", encoding="utf-8") as fh:
+                fh.write("[[0.2, 1.5]]")
+            r = self._mezcla("-v", tono, "-m", tono, "--ventanas", ventanas,
+                             "--inicio", "0", "--fin", "2")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK mezcla", r.stdout)
+
+    def test_json_de_ventanas_mal_formado_es_error_del_cli(self):
+        with tempfile.TemporaryDirectory() as d:
+            tono = os.path.join(d, "tono.wav")
+            self._tono(tono, segundos=2)
+            for nombre, cuerpo in (("obj.json", '{"no": "lista"}'), ("plano.json", "[1, 2]")):
+                ruta = os.path.join(d, nombre)
+                with open(ruta, "w", encoding="utf-8") as fh:
+                    fh.write(cuerpo)
+                r = self._mezcla("-v", tono, "-m", tono, "--ventanas", ruta,
+                                 "--inicio", "0", "--fin", "2")
+                texto = r.stdout + r.stderr
+                self.assertNotEqual(r.returncode, 0, texto)
+                self.assertIn("ERROR:", texto)
+                self.assertNotIn("Traceback", texto)
 
 
 if __name__ == "__main__":

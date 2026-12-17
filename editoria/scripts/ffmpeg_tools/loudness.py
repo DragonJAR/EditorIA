@@ -49,6 +49,22 @@ def measure(path, I, tp, lra):
     return data
 
 
+def medicion_incompleta(stats):
+    """True si loudnorm devolvio los sentinels de medicion incompleta.
+
+    En af_loudnorm.c una medicion fallida llega como I=0, TP=99, thresh=-70
+    (LRA suele ir a 0). No es lo mismo que un tono real con LRA 0: ahi I y TP
+    son valores utiles y el path de limitador puede corregir. Con los
+    sentinels, `lufs - input_i` seria -14 dB de basura."""
+    try:
+        i = float(stats["input_i"])
+        pico = float(stats["input_tp"])
+        umbral = float(stats["input_thresh"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return pico == 99.0 or umbral == -70.0 or i == 0.0
+
+
 def loudnorm_lineal(stats, lufs, tp, lra):
     """True si loudnorm se queda en modo lineal con esta medicion.
 
@@ -58,9 +74,11 @@ def loudnorm_lineal(stats, lufs, tp, lra):
     pico sobre el techo o el LRA pasa el objetivo. En dinamico la voz queda
     corta y con el rango apretado (medido en 8 tomas reales de voz: entre
     -15.0 y -16.0 LUFS con objetivo -14)."""
+    if medicion_incompleta(stats):
+        return False
     i, pico, rango, umbral = (float(stats[k]) for k in
                               ("input_i", "input_tp", "input_lra", "input_thresh"))
-    if pico == 99 or umbral == -70 or rango == 0 or i == 0:
+    if rango == 0:
         return False
     return pico + (lufs - i) <= tp and rango <= lra
 
@@ -130,6 +148,10 @@ def normalizar(entrada, salida, lufs=-14.0, tp=-1.5, lra=11.0, bitrate="192k", s
         import shutil
         shutil.copyfile(entrada, salida)
         return stats
+    if not STATE.dry_run and medicion_incompleta(stats):
+        die("la medicion de sonoridad esta incompleta (I/TP/umbral sentinel de "
+            "loudnorm); no se aplica ganancia. Revisa que el audio tenga senal "
+            "medible o pasa --measure-only para inspeccionar.", kind="input")
     ganancia = None
     reintentos = max(0, int(reintentos))
     for intento in range(reintentos + 1):
@@ -208,6 +230,14 @@ def main():
             print(json.dumps({"silent": True, "input_i": "-inf"}, indent=2))
             return 0
         die("el audio del input esta en silencio; la normalizacion no tiene sentido")
+    if medicion_incompleta(stats):
+        if args.measure_only:
+            print(json.dumps({**{k: stats[k] for k in
+                                 ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")},
+                              "incomplete": True}, indent=2))
+            return 0
+        die("la medicion de sonoridad esta incompleta (sentinels de loudnorm); "
+            "no hay senal medible para normalizar", kind="input")
     info(f"medido: {float(stats['input_i']):.1f} LUFS, TP {float(stats['input_tp']):.1f} dBTP, "
          f"LRA {float(stats['input_lra']):.1f} LU")
     # Ambiente, no voz: subir 25 dB un room tone solo sube el ruido.

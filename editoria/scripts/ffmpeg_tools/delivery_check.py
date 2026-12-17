@@ -24,7 +24,7 @@ import sys
 from fractions import Fraction
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, die, emit, probe)
+from _comun import (add_common, apply_common, die, display_size, emit, probe)
 from _delivery import (ALIASES, END_SCREEN_YOUTUBE, PLATFORMS, PLATFORM_CHOICES,
                        resolve, spec_of, title_of)
 from loudness import measure as measure_loudness
@@ -80,19 +80,20 @@ def check_file(path, platform, lufs=None, tp=None, end_screen=None):
 
     # --- video ---
     if v and spec["aspects"] is not None:
-        asp = aspect_of(v["width"], v["height"])
+        vw, vh = display_size(v, (v.get("width") or 0, v.get("height") or 0))
+        asp = aspect_of(vw, vh)
         if asp not in spec["aspects"]:
-            row("aspecto", "FAIL", f"{v['width']}x{v['height']} ({asp})",
+            row("aspecto", "FAIL", f"{vw}x{vh} ({asp})",
                 f"uno de {spec['aspects']}",
                 fix="scripts/ffmpeg_tools/verticalizar.py o crop con montaje.py",
                 reason="el aspecto equivocado se publica con bandas o recorte automatico")
-        elif (v.get("height") or 0) < spec["min_height"]:
-            row("resolucion", "FAIL", f"{v['width']}x{v['height']}",
-                f"altura >= {spec['min_height']}",
+        elif min(vw, vh) < spec["min_height"]:
+            row("resolucion", "FAIL", f"{vw}x{vh}",
+                f"lado corto >= {spec['min_height']}",
                 fix="re-escala con el preset de _delivery.py",
                 reason="por debajo del minimo la plataforma lo rechaza o lo ve borroso")
         else:
-            row("aspecto", "PASS", f"{v['width']}x{v['height']} ({asp})",
+            row("aspecto", "PASS", f"{vw}x{vh} ({asp})",
                 f"uno de {spec['aspects']}")
         fps = v.get("fps")
         if spec["fps_max"] and fps and fps > spec["fps_max"]:
@@ -110,10 +111,11 @@ def check_file(path, platform, lufs=None, tp=None, end_screen=None):
                 reason="el codec equivocado lo rechaza la app o no lo reproduce el telefono")
         else:
             row("video codec", "PASS", v["codec"], f"uno de {spec['codecs']}")
-        if spec["sdr_only"] and v["pix_fmt"] != "yuv420p":
-            row("pixel format", "FAIL", v["pix_fmt"], "yuv420p",
-                fix="re-encode con -pix_fmt yuv420p",
-                reason="QuickTime e iOS rechazan video que no sea 8-bit 4:2:0")
+        if spec["sdr_only"] and (v["pix_fmt"] != "yuv420p" or v.get("hdr")):
+            med = f"{v['pix_fmt']} (HDR)" if v.get("hdr") else v["pix_fmt"]
+            row("pixel format", "FAIL", med, "yuv420p SDR",
+                fix="re-encode a SDR con grade.py --to-sdr o -pix_fmt yuv420p",
+                reason="QuickTime e iOS rechazan video HDR o que no sea 8-bit 4:2:0")
         else:
             row("pixel format", "PASS", v["pix_fmt"], "yuv420p")
     elif not v and spec["aspects"] is not None:
@@ -125,7 +127,7 @@ def check_file(path, platform, lufs=None, tp=None, end_screen=None):
     if spec["max_bytes"] and size and size > spec["max_bytes"]:
         row("tamano", "FAIL", f"{size / 1024 ** 2:.0f} MB",
             f"<= {spec['max_bytes'] / 1024 ** 2:.0f} MB",
-            fix="baja el CRF o recorta duracion")
+            fix="sube el CRF o recorta duracion")
     else:
         row("tamano", "PASS",
             f"{size / 1024 ** 2:.1f} MB" if size else "?",

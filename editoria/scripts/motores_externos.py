@@ -35,32 +35,43 @@ def cargar(ruta=DATOS):
         return json.load(fh)
 
 
+def _norm(nombre):
+    return str(nombre or "").strip().lower().replace("_", "-")
+
+
+def _datos(datos):
+    return cargar() if datos is None else datos
+
+
 def _por_id(datos):
     return {m["id"]: m for m in datos.get("motores", []) if m.get("id")}
 
 
 def _aliases(datos):
+    """Mapa normalizado nombre/alias -> id canónico (el id canónico siempre gana)."""
     out = {}
-    for m in datos.get("motores", []):
-        mid = m.get("id")
-        if not mid:
-            continue
-        out[str(mid).strip().lower().replace("_", "-")] = mid
+    motores = [m for m in datos.get("motores", []) if m.get("id")]
+    for m in motores:
+        out[_norm(m["id"])] = m["id"]
+    for m in motores:
+        mid = m["id"]
         for a in m.get("aliases", []):
-            out[str(a).strip().lower().replace("_", "-")] = mid
+            clave = _norm(a)
+            if clave:
+                out.setdefault(clave, mid)
     return out
 
 
 def resolver(nombre, datos=None):
     """Normaliza nombre o alias → id canónico (o None)."""
-    datos = datos or cargar()
-    clave = (nombre or "").strip().lower().replace("_", "-")
-    return _aliases(datos).get(clave)
+    datos = _datos(datos)
+    clave = _norm(nombre)
+    return _aliases(datos).get(clave) if clave else None
 
 
 def validar(datos=None):
     """Problemas del registro (lista vacía = sano)."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     malos = []
     motores = datos.get("motores", [])
     try:
@@ -108,6 +119,25 @@ def validar(datos=None):
         doc = m.get("doc") or ""
         if doc and not doc.startswith("references/"):
             malos.append(f"{mid}: doc debe vivir bajo references/")
+    ids_norm = {_norm(m["id"]): m["id"] for m in motores if m.get("id")}
+    vistos_alias = {}
+    for m in motores:
+        mid = m.get("id")
+        if not mid:
+            continue
+        for a in m.get("aliases") or []:
+            clave = _norm(a)
+            if not clave:
+                malos.append(f"{mid}: alias vacío")
+                continue
+            duenio = ids_norm.get(clave)
+            if duenio and duenio != mid:
+                malos.append(f"{mid}: alias '{a}' choca con id '{duenio}'")
+            prev = vistos_alias.get(clave)
+            if prev and prev[1] != mid:
+                malos.append(f"{mid}: alias '{a}' choca con '{prev[0]}' ({prev[1]})")
+            else:
+                vistos_alias[clave] = (a, mid)
     for bloque in ("ya_cubierto", "descartado_a_proposito"):
         for fila in datos.get(bloque) or []:
             if not fila.get("repo") or not fila.get("motivo"):
@@ -116,7 +146,7 @@ def validar(datos=None):
 
 
 def listar(datos=None):
-    return list((datos or cargar()).get("motores", []))
+    return list(_datos(datos).get("motores", []))
 
 
 def fijar_commit(m):
@@ -136,7 +166,7 @@ def fijar_commit(m):
 
 def receta(motor_id, datos=None):
     """Comandos copiables: clone → commit → setup → usar → limpiar."""
-    datos = datos or cargar()
+    datos = _datos(datos)
     mid = resolver(motor_id, datos)
     if not mid:
         raise SystemExit(f"motor desconocido: {motor_id}")

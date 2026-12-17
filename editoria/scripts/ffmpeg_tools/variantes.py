@@ -18,11 +18,10 @@ import argparse
 import glob
 import os
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, die, emit, info, probe, require_tool, run,
+from _comun import (STATE, add_common, apply_common, die, emit, info, probe, require_tool, run,
                     verify_output, ffmpeg_base, video_args, aac_args)
 
 
@@ -42,15 +41,17 @@ def expandir_hooks(args_hooks):
 
 def medir_lufs(path):
     """LUFS integrado via ebur128 (solo medicion, rapido)."""
+    if STATE.dry_run:
+        return -14.0
     ffmpeg = require_tool("ffmpeg")
     cmd = [ffmpeg, "-hide_banner", "-nostdin", "-i", path,
            "-map", "0:a", "-af", "ebur128=peak=true", "-f", "null", "-"]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          text=True)
+    proc = run(cmd, quiet=True, check=False)
     m = re.search(r"Integrated loudness:\s*I:\s*(-?\d+(?:\.\d+)?)\s*LUFS",
-                  proc.stderr)
-    if not m:
-        die(f"no se pudo medir LUFS de {path}")
+                  proc.stderr or "")
+    if proc.returncode != 0 or not m:
+        die(f"no se pudo medir LUFS de {path}: {(proc.stderr or '').strip()[-400:]}",
+            kind="ffmpeg")
     return float(m.group(1))
 
 
@@ -90,7 +91,10 @@ def main():
 
     body_meta = probe(body)
     if not body_meta.get("video"):
-        die("el body no tiene stream de video")
+        die("el body no tiene stream de video", kind="input")
+    if not body_meta.get("audio"):
+        die(f"el body no tiene pista de audio (hace falta para loudness-match): {body}",
+            kind="input")
     body_lufs = medir_lufs(body)
     info(f"body: {os.path.basename(body)} ({body_lufs:.1f} LUFS)")
     body_stem = os.path.splitext(os.path.basename(body))[0]
@@ -102,6 +106,9 @@ def main():
         if not hook_meta.get("video"):
             info(f"hook{n}: sin video, se omite ({hook})")
             continue
+        if not hook_meta.get("audio"):
+            die(f"hook{n} no tiene pista de audio (hace falta para loudness-match): {hook}",
+                kind="input")
         hook_lufs = medir_lufs(hook)
         ganancia = body_lufs - hook_lufs
         info(f"hook{n}: {os.path.basename(hook)} ({hook_lufs:.1f} LUFS -> "

@@ -31,8 +31,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (STATE, add_common, apply_common, decoder_video_args, default_output, die,
-                    emit, escape_filter_path, info, probe, require_tool, run, verify_output,
+from _comun import (STATE, add_common, apply_common, asegurar_padre, decoder_video_args, default_output,
+                    die, emit, escape_filter_path, info, probe, require_tool, run, verify_output,
                     ffmpeg_base, video_args)
 
 # --auto. Niveles de salida y luminancia media objetivo (RGB 0-1).
@@ -76,7 +76,7 @@ def muestrear(path, duracion, n=8, ancho=320, vf_previo=""):
     fps = n / max(duracion or 1.0, 0.1)
     proc = subprocess.run([require_tool("ffmpeg"), "-v", "error", "-nostdin",
                            *decoder_video_args(path), "-i", path, "-vf",
-                           f"{vf_previo}fps={fps:.6f},scale={ancho}:-2,format=rgb24",
+                           f"fps={fps:.6f},{vf_previo}scale={ancho}:-2,format=rgb24",
                            "-frames:v", str(n), "-f", "rawvideo", "-"], capture_output=True)
     if proc.returncode != 0 or not proc.stdout:
         die(f"no se pudieron leer cuadros de {path}:\n{proc.stderr.decode(errors='replace')[-800:]}",
@@ -164,13 +164,17 @@ def medir_piel(px, c):
         return None
     despues = corregir(px, c)
     prom = lambda v: float((v * w).sum() / w.sum())  # noqa: E731
+    h0 = _tono_sat_valor(px)[0]
+    h1 = _tono_sat_valor(despues)[0]
+    delta_tono = (h1 - h0 + 180.0) % 360.0 - 180.0
     return {"luz": round(prom(despues @ LUMA) * 100 - prom(px @ LUMA) * 100, 2),
-            "tono": round(prom(_tono_sat_valor(despues)[0]) - prom(_tono_sat_valor(px)[0]), 2)}
+            "tono": round(prom(delta_tono), 2)}
 
 
 def escribir_cube(c, ruta, lado=LADO_LUT):
     """LUT 3D (.cube, R varia mas rapido) con la correccion `c`."""
     import numpy as np
+    asegurar_padre(ruta)
     g = np.linspace(0, 1, lado)
     b, gg, r = np.meshgrid(g, g, g, indexing="ij")
     out = corregir(np.stack([r, gg, b], -1).reshape(-1, 3), c)
@@ -185,6 +189,10 @@ def filtro_auto(path, meta, cube, vf_previo=""):
     filtro = f"lut3d=file={escape_filter_path(cube)}:interp=tetrahedral,"
     if STATE.dry_run:    # medir es leer cuadros: en --dry-run no se escribe la LUT
         return filtro, None
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        die("--auto necesita numpy: pip install numpy", kind="missing_tool")
     px = muestrear(path, meta.get("duration"), vf_previo=vf_previo)
     c = medir_correccion(px)
     escribir_cube(c, cube)
@@ -228,6 +236,8 @@ def main():
         die("el input no tiene stream de video")
 
     output = args.output or default_output(args.input, "_grade")
+    if not STATE.dry_run:
+        asegurar_padre(output)
     hdr = bool(meta["video"].get("hdr"))
     vf = ""
     if args.to_sdr:

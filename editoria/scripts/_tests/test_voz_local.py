@@ -26,6 +26,7 @@ SCRIPTS = os.path.dirname(HERE)
 sys.path.insert(0, SCRIPTS)
 
 import voz_local as VL  # noqa: E402
+import voz_off as VO  # noqa: E402
 
 # Una muestra real de `say -v ?`: los nombres pueden llevar espacios y
 # parentesis ("Eddy (Español (España))"), y el locale va despues.
@@ -330,6 +331,53 @@ class TestElAvisoDiceLaVerdad(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 VL.verificar_reloj(segs, duracion_video=3.0)
         self.assertNotIn("siguiente imagen", buf.getvalue())
+
+
+class TestRelojFailClosed(unittest.TestCase):
+    """A7-A9: una duracion o una escena mal formada sale antes del TTS."""
+
+    def _wav(self, segundos=0.2):
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "f.wav")
+        with wave.open(ruta, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(b"\x00\x00" * int(44100 * segundos))
+        return ruta
+
+    def test_la_duracion_del_plan_se_lee_en_voz_off(self):
+        self.assertIs(VL._duracion, VO.duracion)
+        self.assertIs(VL.escenas_ordenadas, VO.escenas_ordenadas)
+
+    def test_duracion_de_texto_sale_antes_de_ffprobe(self):
+        with self.assertRaises(SystemExit) as ctx:
+            VL.verificar_reloj([], duracion_video="no-es-numero")
+        self.assertIn("duracion", str(ctx.exception).lower())
+        self.assertNotIn("Traceback", str(ctx.exception))
+
+    def test_una_duracion_numerica_en_texto_se_acepta(self):
+        wav = self._wav()
+        segs = [(wav, 0, {"tipo": "final", "from": 0.0, "to": 5.0})]
+        VL.verificar_reloj(segs, duracion_video="9")
+
+    def test_ffprobe_roto_no_devuelve_cero(self):
+        from unittest import mock
+        proc = subprocess.CompletedProcess([], 1, "", "boom")
+        with mock.patch("voz_off.subprocess.run", return_value=proc):
+            with self.assertRaises(SystemExit) as ctx:
+                VO.duracion("/tmp/no.wav")
+        self.assertIn("ffprobe", str(ctx.exception).lower())
+
+    def test_una_escena_que_no_es_objeto_nombra_su_indice(self):
+        with self.assertRaises(SystemExit) as ctx:
+            VO.escenas_ordenadas(["basura"])
+        self.assertIn("escena 0", str(ctx.exception))
+
+    def test_una_escena_sin_from_lo_dice(self):
+        with self.assertRaises(SystemExit) as ctx:
+            VO.escenas_ordenadas([{"tipo": "x"}])
+        self.assertIn("from", str(ctx.exception))
 
 
 if __name__ == "__main__":

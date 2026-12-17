@@ -29,6 +29,7 @@ SKILL = AQUI.parent
 sys.path.insert(0, str(AQUI))
 sys.path.insert(0, str(AQUI / "ffmpeg_tools"))
 
+from _comun import escape_drawtext  # noqa: E402
 from repertorio import catalogo_opciones, demo_de  # noqa: E402
 
 try:
@@ -87,12 +88,15 @@ def assets_muestra(dst: Path):
     )
 
 
-def plan_escena(tipo: str, dur: float, brand: str | None, assets: Path) -> dict:
+def plan_escena(tipo: str, dur: float, brand: str | None, assets: Path,
+                extra: dict | None = None) -> dict:
     muestra = json.loads((AQUI / "escenas_muestra.json").read_text(encoding="utf-8"))["escenas"]
     e = dict(muestra[tipo], tipo=tipo, **{"from": 0.0, "to": dur})
+    if extra:
+        e.update(extra)
     at = e.get("at") or {}
     if isinstance(at, dict):
-        e["at"] = {k: min(float(v), dur - 0.05)
+        e["at"] = {k: min(float(v), max(0.0, dur - 0.05))
                    for k, v in at.items() if isinstance(v, (int, float))}
     if e.get("captura"):
         e["captura"] = "captura_muestra.png"
@@ -114,9 +118,8 @@ def plan_escena(tipo: str, dur: float, brand: str | None, assets: Path) -> dict:
     return plan
 
 
-def render_escena(tipo: str, dest: Path, dur: float, brand: str | None,
-                  assets: Path, jobs: int):
-    plan = plan_escena(tipo, dur, brand, assets)
+def _render_plan_dict(plan: dict, stem: str, out_mp4: Path, brand: str | None,
+                      assets: Path, jobs: int):
     pdir = assets / "plans"
     pdir.mkdir(exist_ok=True)
     for name in ("captura_muestra.png", "captura_muestra_2.png", "foto_muestra.png",
@@ -124,14 +127,20 @@ def render_escena(tipo: str, dest: Path, dur: float, brand: str | None,
         src = assets / name
         if src.exists():
             shutil.copy(src, pdir / name)
-    ruta = pdir / f"{tipo}.json"
+    ruta = pdir / f"{stem}.json"
     ruta.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
-    raw = pdir / f"{tipo}.raw.mp4"
-    cmd = [sys.executable, str(AQUI / "render_plan.py"), str(ruta), "-o", str(raw),
+    cmd = [sys.executable, str(AQUI / "render_plan.py"), str(ruta), "-o", str(out_mp4),
            "--blur", "1", "--jobs", str(jobs), "--force"]
     if brand:
         cmd += ["--brand", brand]
     run(cmd)
+
+
+def render_escena(tipo: str, dest: Path, dur: float, brand: str | None,
+                  assets: Path, jobs: int):
+    plan = plan_escena(tipo, dur, brand, assets)
+    raw = assets / "plans" / f"{tipo}.raw.mp4"
+    _render_plan_dict(plan, tipo, raw, brand, assets, jobs)
     cut(raw, 0, dest, dur)
 
 
@@ -144,15 +153,12 @@ def cut(src: Path, t0: float, dest: Path, dur: float):
 def rotulo_inferior(src: Path, dest: Path, n: int, total: int, oid: str, motor: str, dur: float):
     """Rótulo fino en la banda inferior segura — no tapa el centro óptico."""
     label = f"{n:03d}/{total}  {oid}"
-    # escape for drawtext
-    def esc(s):
-        return s.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\u2019")
     # dos líneas: id + motor; caja semitransparente pequeña
     vf = (
-        f"drawtext=text='{esc(label)}':expansion=none:fontsize=28:fontcolor=white:"
+        f"drawtext=text='{escape_drawtext(label)}':expansion=none:fontsize=28:fontcolor=white:"
         f"x=(w-text_w)/2:y={ROTULO_Y}:"
         f"box=1:boxcolor=black@0.45:boxborderw=10,"
-        f"drawtext=text='{esc(motor)}':expansion=none:fontsize=20:fontcolor=0xC82814:"
+        f"drawtext=text='{escape_drawtext(motor)}':expansion=none:fontsize=20:fontcolor=0xC82814:"
         f"x=(w-text_w)/2:y={ROTULO_Y + 36}:"
         f"box=1:boxcolor=black@0.35:boxborderw=6"
     )
@@ -177,35 +183,12 @@ def ensure_base_caption(assets: Path, brand: str | None, jobs: int, dur: float) 
     Si la base trae titulo/subtitulo, el catálogo muestra dos textos a la
     vez (escena + caption) y se lee como desarmonía / «no se ve el caption».
     """
-    base = assets / "base_caption.mp4"
+    base = assets / f"base_caption_{dur:.2f}.mp4"
     if base.exists() and base.stat().st_size > 10000:
         return base
-    muestra = json.loads((AQUI / "escenas_muestra.json").read_text(encoding="utf-8"))["escenas"]
-    e = dict(muestra["kenburns"], tipo="kenburns", titulo="", subtitulo="",
-             **{"from": 0.0, "to": dur})
-    if e.get("imagen"):
-        e["imagen"] = "foto_muestra.png"
-    at = e.get("at") or {}
-    if isinstance(at, dict):
-        e["at"] = {k: min(float(v), dur - 0.05)
-                   for k, v in at.items() if isinstance(v, (int, float))}
-    plan = {"duracion": dur, "camara": {"z0": 1.0, "z1": 1.04, "flota": 2},
-            "escenas": [e]}
-    if brand:
-        plan["brand"] = brand
-    pdir = assets / "plans"
-    pdir.mkdir(exist_ok=True)
-    for name in ("foto_muestra.png",):
-        src = assets / name
-        if src.exists():
-            shutil.copy(src, pdir / name)
-    ruta = pdir / "base_caption.plan.json"
-    ruta.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
-    cmd = [sys.executable, str(AQUI / "render_plan.py"), str(ruta), "-o", str(base),
-           "--blur", "1", "--jobs", str(jobs), "--force"]
-    if brand:
-        cmd += ["--brand", brand]
-    run(cmd)
+    plan = plan_escena("kenburns", dur, brand, assets,
+                       extra={"titulo": "", "subtitulo": ""})
+    _render_plan_dict(plan, f"base_caption_{dur:.2f}.plan", base, brand, assets, jobs)
     return base
 
 
@@ -342,6 +325,8 @@ def main():
             rotulo_inferior(body, dest, idx, total, oid, motor_lbl, a.dur)
         except Exception as ex:
             print(f"  FAIL {oid}: {ex}", flush=True)
+            if via == "escena" and demo.get("tipo") == "frase":
+                raise
             # último recurso: escena frase (siempre visible), nunca ficha vacía
             if "frase" not in cache_escena:
                 p = assets / "escena_frase.mp4"

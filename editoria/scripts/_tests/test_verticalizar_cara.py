@@ -109,6 +109,74 @@ class TestRotacion(unittest.TestCase):
             self.skipTest("este ffmpeg no tiene -display_rotation (es de 6.1+)")
         self.assertIn(abs(_comun.probe(girado)["video"]["rotation"]), (90, 270))
 
+    def test_dims_display_respeta_rotation(self):
+        meta = {"video": {"width": 1920, "height": 1080, "rotation": -90}}
+        self.assertEqual(VZ.dims_display(meta), (1080, 1920))
+        meta0 = {"video": {"width": 1920, "height": 1080, "rotation": 0}}
+        self.assertEqual(VZ.dims_display(meta0), (1920, 1080))
+
+
+class TestModeloTempUnico(unittest.TestCase):
+    """AUD-05 B-05: dos descargas concurrentes no comparten `<ruta>.part`."""
+
+    def test_modelo_usa_temporal_unico_antes_de_replace(self):
+        import tempfile as _tf
+        from unittest import mock
+        tmp = tempfile.mkdtemp(prefix="yunet_cache_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        destino = os.path.join(tmp, VZ.MODELO)
+        payload = b"yunet-fake-bytes"
+        digest = __import__("hashlib").sha256(payload).hexdigest()
+        created = []
+
+        real_ntf = _tf.NamedTemporaryFile
+
+        def spy_ntf(*args, **kwargs):
+            fh = real_ntf(*args, **kwargs)
+            created.append(fh.name)
+            return fh
+
+        with mock.patch.object(VZ, "ruta_modelo", return_value=destino), \
+             mock.patch.object(VZ, "MODELO_SHA256", digest), \
+             mock.patch("urllib.request.urlopen") as urlopen, \
+             mock.patch("tempfile.NamedTemporaryFile", side_effect=spy_ntf):
+            urlopen.return_value.read.return_value = payload
+            out = VZ._modelo()
+        self.assertEqual(out, destino)
+        self.assertTrue(os.path.isfile(destino))
+        self.assertEqual(len(created), 1)
+        self.assertTrue(created[0].endswith(".part"))
+        self.assertNotEqual(created[0], destino + ".part")
+        self.assertFalse(os.path.exists(created[0]), "el .part unico debe desaparecer tras replace/finally")
+
+
+class TestCuadrosFailLoud(unittest.TestCase):
+    """AUD-10 A1: _cuadros no traga el fallo de ffmpeg ni finge «sin cara»."""
+
+    def test_input_inexistente_muere(self):
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            list(VZ._cuadros("/tmp/no-existe-fix03.mp4", 16, 16, 5))
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("cuadros", err.getvalue().lower())
+
+    def test_filtro_invalido_muere(self):
+        import contextlib
+        import io
+        tmp = tempfile.mkdtemp(prefix="cuadros_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        entrada = os.path.join(tmp, "ok.mp4")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                        "color=c=gray:s=64x64:d=0.4:r=10", "-pix_fmt", "yuv420p", entrada],
+                       check=True, capture_output=True, timeout=60)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            list(VZ._cuadros(entrada, 16, 16, 5, vf_previo="not_a_filter,"))
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("cuadros", err.getvalue().lower())
+
 
 @unittest.skipUnless(CAPACIDAD and os.path.isfile(VZ.ruta_modelo()),
                      "sin OpenCV/scipy o sin el modelo YuNet en la cache")

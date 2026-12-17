@@ -12,13 +12,26 @@ $ELEVENLABS_API_KEY (nunca en el skill ni en archivos).
 `arreglar` re-arma la pista con sus propios compases (references/audio.md,
 "Arreglo por compases") para que el uno caiga en los cortes de la pieza.
 """
-import os, re, sys, json, argparse, subprocess
+import math, os, re, sys, json, argparse, subprocess
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ffmpeg_tools"))
-from _comun import asegurar_padre, audio_codec_for, leer_json
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _comun import asegurar_padre, audio_codec_for, ffmpeg_base, leer_json, run
+from beat_file import finito, finito_positivo
+
+def _ffmpeg(resto, mensaje, borrar=()):
+    """ffmpeg via require_tool/run. Si falla, borra las salidas a medias y sale."""
+    r = run(ffmpeg_base() + list(resto), check=False, quiet=True)
+    if r.returncode != 0:
+        for ruta in borrar:
+            if ruta and os.path.isfile(ruta):
+                os.remove(ruta)
+        cola = (r.stderr or "").strip()[:300]
+        sys.exit(f"{mensaje}: {cola}" if cola else mensaje)
+    return r
 
 def gen(prompt,dur,out):
     asegurar_padre(out)
-    if dur <= 0: sys.exit(f"ERROR: --dur debe ser mayor que 0 (recibido: {dur})")
+    if not finito_positivo(dur): sys.exit(f"ERROR: --dur debe ser un numero finito mayor que 0 (recibido: {dur})")
     key=os.environ.get("ELEVENLABS_API_KEY")
     if not key: sys.exit("Falta ELEVENLABS_API_KEY en el entorno. Sin clave (o sin acuerdo de pago) "
                          "no entregues la pieza sin musica: genera la cama procedural con "
@@ -49,7 +62,10 @@ def cama(dur,out,bpm=92,raiz=110.0,menor=True,vol=0.5):
     Determinista: los mismos parametros dan el mismo wav.
     """
     asegurar_padre(out)
-    if dur <= 0: sys.exit(f"ERROR: --dur debe ser mayor que 0 (recibido: {dur})")
+    if not finito_positivo(dur): sys.exit(f"ERROR: --dur debe ser un numero finito mayor que 0 (recibido: {dur})")
+    if not finito(bpm) or float(bpm) < 30:
+        sys.exit(f"ERROR: --bpm debe ser finito y >= 30 (recibido: {bpm}). "
+                 "No se sustituye por 30: el pulso tiene que ser el que se pidio.")
     tercera=1.1892 if menor else 1.2599  # tercera menor / mayor
     freqs=[raiz, raiz*1.5, raiz*2, raiz*tercera]
     partes=[]; entradas=[]
@@ -57,18 +73,15 @@ def cama(dur,out,bpm=92,raiz=110.0,menor=True,vol=0.5):
         entradas+=["-f","lavfi","-i",f"sine=frequency={f:.2f}:duration={dur}"]
         partes.append(f"[{i}:a]volume={vol/(i+1.6):.3f}[s{i}]")
     entradas+=["-f","lavfi","-i",f"sine=frequency={raiz/2:.2f}:duration={dur}"]
-    pulso=60.0/max(30.0,float(bpm))
+    pulso=60.0/float(bpm)
     partes.append(f"[{len(freqs)}:a]volume={vol*0.7:.3f},tremolo=f={1/pulso:.3f}:d=0.9[pul]")
     mezcla="".join(f"[s{i}]" for i in range(len(freqs)))+"[pul]"
     fade_out=max(0.0,dur-2.0)
     fc=(";".join(partes)+f";{mezcla}amix=inputs={len(freqs)+1}:normalize=0,"
         f"lowpass=f=1400,afade=t=in:st=0:d=1.2,afade=t=out:st={fade_out}:d=2.0,"
         f"atrim=0:{dur}[aout]")
-    r=subprocess.run(["ffmpeg","-y","-v","error",*entradas,"-filter_complex",fc,
-                      "-map","[aout]","-ar","48000","-ac","2",out],
-                     capture_output=True,text=True)
-    if r.returncode!=0:
-        sys.exit(f"ERROR: ffmpeg fallo al generar la cama procedural: {(r.stderr or '').strip()[:300]}")
+    _ffmpeg([*entradas,"-filter_complex",fc,"-map","[aout]","-ar","48000","-ac","2",out],
+            "ERROR: ffmpeg fallo al generar la cama procedural", borrar=(out,))
     print("OK",out,"(cama procedural sin API: pad", "menor" if menor else "mayor",
           f"a {bpm} BPM sobre {raiz:.0f} Hz; declararla como respaldo, no como composicion)")
 
@@ -85,7 +98,15 @@ def vdur(video):
     except ValueError:
         sys.exit(f"ERROR: duración inválida en {video}: {s!r}")
 
-def mix(video,voz,musica,out,mus_vol=0.12):
+def _normalizar_entrega(out, plataforma):
+    """Loudnorm de plataforma solo si se pide. El default queda crudo: el test
+    de nivel compara musiconly con mezclar_audio --sin-normalizar."""
+    if not plataforma:
+        return
+    from loudness import normalizar_para
+    normalizar_para(out, out, plataforma)
+
+def mix(video,voz,musica,out,mus_vol=0.12,plataforma=None):
     asegurar_padre(out)
     # música a volumen base + ducking por la voz; voz siempre al frente.
     # Defaults verificados (v4 AI Tinkerers): música ~15 dB bajo la voz
@@ -101,15 +122,14 @@ def mix(video,voz,musica,out,mus_vol=0.12):
         f"release=600:makeup=1[duck];"
         f"[duck][vox2]amix=inputs=2:normalize=0:duration=longest,"
         f"atrim=0:{dur}[aout]")
-    r=subprocess.run(["ffmpeg","-y","-v","error","-i",video,"-i",voz,"-i",musica,
-                      "-filter_complex",fc,"-map","0:v","-map","[aout]",
-                      "-c:v","copy","-c:a","aac","-b:a","160k",
-                      "-movflags","+faststart",out],capture_output=True,text=True)
-    if r.returncode != 0:
-        sys.exit(f"ERROR: ffmpeg falló al mezclar audio: {(r.stderr or '').strip()[:200]}")
+    _ffmpeg(["-i",video,"-i",voz,"-i",musica,"-filter_complex",fc,
+             "-map","0:v","-map","[aout]","-c:v","copy","-c:a","aac","-b:a","160k",
+             "-movflags","+faststart",out],
+            "ERROR: ffmpeg falló al mezclar audio", borrar=(out,))
+    _normalizar_entrega(out, plataforma)
     print("OK",out)
 
-def mix_music_only(video,musica,out,mus_vol=0.8,fade_out=2.0):
+def mix_music_only(video,musica,out,mus_vol=0.8,fade_out=2.0,plataforma=None):
     """Video + música de fondo, sin voz. Fade de salida para cerrar limpio."""
     asegurar_padre(out)
     for etq, ruta in (("video", video), ("música", musica)):
@@ -118,12 +138,10 @@ def mix_music_only(video,musica,out,mus_vol=0.8,fade_out=2.0):
     dur=vdur(video)
     fc=(f"[1:a]volume={mus_vol},apad=whole_dur={dur},"
         f"afade=t=out:st={max(0.0, dur-fade_out)}:d={fade_out},atrim=0:{dur}[aout]")
-    r=subprocess.run(["ffmpeg","-y","-v","error","-i",video,"-i",musica,
-                      "-filter_complex",fc,"-map","0:v","-map","[aout]",
-                      "-c:v","copy","-c:a","aac","-b:a","160k",
-                      "-movflags","+faststart",out],capture_output=True,text=True)
-    if r.returncode != 0:
-        sys.exit(f"ERROR: ffmpeg falló al mezclar música: {(r.stderr or '').strip()[:200]}")
+    _ffmpeg(["-i",video,"-i",musica,"-filter_complex",fc,"-map","0:v","-map","[aout]",
+             "-c:v","copy","-c:a","aac","-b:a","160k","-movflags","+faststart",out],
+            "ERROR: ffmpeg falló al mezclar música", borrar=(out,))
+    _normalizar_entrega(out, plataforma)
     print("OK",out)
 
 #: Lo que beat_grid.py le da a un compás sin señal (20·log10(1e-9)).
@@ -146,7 +164,7 @@ def plan_arreglo(grid, tomar, dur_pista):
         bpm = float(grid.get("bpm") or 0)
     except (AttributeError, TypeError, ValueError):
         bpm = 0.0
-    if bpm <= 0:
+    if isinstance(grid.get("bpm"), bool) or not finito_positivo(bpm):
         raise ValueError("la rejilla no trae un bpm válido (se espera la salida de "
                          "beat_grid.py --json)")
     compas = _compas_s(bpm)
@@ -265,6 +283,15 @@ def _informe_cortes(rejilla, escenas):
         if medir_sincronia([{"from": 0.0}, {"from": c}], rejilla, dur)["cortes_compas_pct"] < 100:
             print(f"  {c:.3f} s queda a {abs(c - round(c / compas) * compas) * 1000:.0f} ms del uno")
 
+def escenas_medibles(datos):
+    """Escenas con `from` numerico. bool no cuenta: es subclase de int y
+    `true` se colaba como 1.0 s."""
+    crudas = (datos.get("escenas") if isinstance(datos, dict) else None) or []
+    return [e for e in crudas
+            if isinstance(e, dict)
+            and isinstance(e.get("from"), (int, float))
+            and not isinstance(e.get("from"), bool)]
+
 def arreglar(musica, grid_json, tomar, out, cruce=0.03, dur=None, fade_out=0.5,
              cortes=None, plan=None, grid_out=None):
     """Arreglo por compases (references/audio.md): cuando la música no cae en
@@ -290,15 +317,14 @@ def arreglar(musica, grid_json, tomar, out, cruce=0.03, dur=None, fade_out=0.5,
     compas = _compas_s(grid["bpm"])
     if not 0 <= cruce <= compas / 2:
         sys.exit(f"ERROR: --cruce {cruce} s: va de 0 a medio compás ({compas / 2:.3f} s)")
-    if dur is not None and dur <= 0:
-        sys.exit(f"ERROR: --dur debe ser mayor que 0 (recibido: {dur})")
+    if dur is not None and not finito_positivo(dur):
+        sys.exit(f"ERROR: --dur debe ser un numero finito mayor que 0 (recibido: {dur})")
     if fade_out < 0:
         sys.exit(f"ERROR: --fade-out no puede ser negativo (recibido: {fade_out})")
     escenas = None
     if plan:
         datos = leer_json(plan, "el plan (--plan)")
-        escenas = [e for e in (datos.get("escenas") if isinstance(datos, dict) else None) or []
-                   if isinstance(e, dict) and isinstance(e.get("from"), (int, float))]
+        escenas = escenas_medibles(datos)
         if len(escenas) < 2:
             sys.exit(f"ERROR: --plan {plan}: no trae al menos dos escenas con 'from'; "
                      "sin cortes no hay nada que medir")
@@ -318,15 +344,11 @@ def arreglar(musica, grid_json, tomar, out, cruce=0.03, dur=None, fade_out=0.5,
         except OSError as ex:
             sys.exit(f"ERROR: no se pudo escribir --grid-out {grid_out}: {ex}")
     asegurar_padre(out)
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", musica, "-filter_complex",
-                        _grafo_arreglo(segs, cruce, total, dur, fade_out),
-                        "-map", "[out]", *audio_codec_for(out), out],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        for a_medias in (out, grid_out):      # ni la pista ni su rejilla sin la otra
-            if a_medias and os.path.isfile(a_medias):
-                os.remove(a_medias)
-        sys.exit(f"ERROR: ffmpeg falló al arreglar la música: {(r.stderr or '').strip()[:200]}")
+    _ffmpeg(["-i", musica, "-filter_complex",
+             _grafo_arreglo(segs, cruce, total, dur, fade_out),
+             "-map", "[out]", *audio_codec_for(out), out],
+            "ERROR: ffmpeg falló al arreglar la música",
+            borrar=(out, grid_out))
     print(f"arreglo por compases: {grid['bpm']} BPM · compás de {compas:.3f} s · "
           f"{len(segs)} tramos · {dur or total:.3f} s")
     for s in segs:
@@ -351,6 +373,9 @@ def main():
     m.add_argument("-m",required=True); m.add_argument("-o",required=True)
     m.add_argument("--mus-vol",type=float,default=0.12,
                    help="volumen base de la música (def: 0.12 ≈ 15 dB bajo la voz)")
+    m.add_argument("--plataforma", default=None,
+                   help="si se indica, normaliza la entrega a esa plataforma "
+                        "(reels, youtube, ...). Sin esto la mezcla queda cruda")
     c=s.add_parser("cama",help="cama musical procedural con ffmpeg, sin API ni clave (respaldo declarado)")
     c.add_argument("-o",required=True); c.add_argument("--dur",type=float,default=30,
                    help="duración de la cama en segundos")
@@ -365,6 +390,9 @@ def main():
     mo.add_argument("-v",required=True); mo.add_argument("-m",required=True)
     mo.add_argument("-o",required=True); mo.add_argument("--mus-vol",type=float,default=0.8)
     mo.add_argument("--fade-out",type=float,default=2.0)
+    mo.add_argument("--plataforma", default=None,
+                    help="si se indica, normaliza la entrega a esa plataforma. "
+                         "Sin esto el nivel queda crudo, igual que antes")
     ar=s.add_parser("arreglar",help="re-arma la música con sus propios compases para que el uno "
                     "caiga en los cortes (audio.md: arreglo por compases); sin API ni clave")
     ar.add_argument("-m",required=True); ar.add_argument("-o",required=True)
@@ -392,8 +420,8 @@ def main():
     a=ap.parse_args()
     if a.cmd=="gen": gen(a.prompt,a.dur,a.o)
     elif a.cmd=="cama": cama(a.dur,a.o,a.bpm,a.raiz,not a.mayor,a.vol)
-    elif a.cmd=="musiconly": mix_music_only(a.v,a.m,a.o,a.mus_vol,a.fade_out)
+    elif a.cmd=="musiconly": mix_music_only(a.v,a.m,a.o,a.mus_vol,a.fade_out,a.plataforma)
     elif a.cmd=="arreglar": arreglar(a.m,a.grid,a.tomar,a.o,a.cruce,a.dur,a.fade_out,a.cortes,a.plan,a.grid_out)
-    else: mix(a.v,a.a,a.m,a.o,a.mus_vol)
+    else: mix(a.v,a.a,a.m,a.o,a.mus_vol,a.plataforma)
 
 if __name__=="__main__": main()

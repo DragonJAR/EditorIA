@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, asegurar_padre as _asegurar_padre, default_font_file, die, emit,
+from _comun import (STATE, add_common, apply_common, asegurar_padre as _asegurar_padre, default_font_file, die, emit,
                     escape_filter_path, ffmpeg_base, info, print_json, probe,
                     require_tool, run)
 
@@ -40,16 +40,19 @@ def detect_scenes(path, threshold, min_len, duration, ratio=3.0):
     vecindario (score > ratio x mediana de los +-12 frames cercanos). El
     movimiento sostenido, flashes y paneos rapidos suben el score en muchos
     frames seguidos y se rechazan; un corte real es un pico de un frame."""
+    if STATE.dry_run:
+        return [0.0]
     ffmpeg = require_tool("ffmpeg")
-    proc = subprocess.run(
+    # run() respeta --dry-run y registra el comando; check=False para mensaje propio
+    proc = run(
         [ffmpeg, "-hide_banner", "-nostdin", "-i", path, "-an", "-vf",
          "scale=320:-2,scdet=threshold=0:sc_pass=1,metadata=print:file=-",
          "-f", "null", "-"],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        quiet=True, check=False)
     if proc.returncode != 0:
         die(f"ffmpeg fallo detectando escenas en {path}: {(proc.stderr or '').strip()[-300:]}", kind="ffmpeg")
     times, scores, cur_t = [], [], None
-    for line in proc.stdout.splitlines():
+    for line in (proc.stdout or "").splitlines():
         m = SCORE_RE.match(line)
         if m:
             cur_t = float(m.group(2))
@@ -84,11 +87,18 @@ def detect_scenes(path, threshold, min_len, duration, ratio=3.0):
 
 def audio_envelope(path, step_s):
     """Envolvente RMS del audio, una muestra cada `step_s` segundos."""
+    if STATE.dry_run:
+        return []
     ffmpeg = require_tool("ffmpeg")
-    proc = subprocess.run(
-        [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path,
-         "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # PCM s16le es binario: no pasa por _comun.run (text=True).
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path,
+           "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]
+    STATE.commands.append(" ".join(cmd))
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        die(f"ffmpeg fallo leyendo audio de {path}: "
+            f"{(proc.stderr or b'').decode(errors='replace').strip()[-300:]}",
+            kind="ffmpeg")
     n = len(proc.stdout) // 2
     if n == 0:
         return []

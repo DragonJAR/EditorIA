@@ -330,6 +330,9 @@ def extraer(plan):
                 continue
             ruta = f"escenas[{i}]"
             if clave in ("items", "cards", "mensajes", "porciones", "notificaciones"):
+                # La misma guarda que auditar_plan: lo que no es lista no se recorre.
+                if not isinstance(valor, list):
+                    continue
                 for j, sub in enumerate(valor):
                     if not isinstance(sub, dict):
                         continue

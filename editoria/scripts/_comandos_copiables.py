@@ -78,6 +78,7 @@ EJECUTABLES = {
     "scripts/medir_mezcla.py",
     "scripts/medir_silencios.py",
     "scripts/mezclar_audio.py",
+    "scripts/motores_externos.py",
     "scripts/proyecto.py",
     "scripts/puntuar.py",
     "scripts/qa_entrega.py",

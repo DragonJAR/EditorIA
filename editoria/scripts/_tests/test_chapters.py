@@ -93,6 +93,11 @@ class TestCapitulosDesdePlan(unittest.TestCase):
         result = __import__("chapters").capitulos_desde_plan(plan)
         self.assertEqual(result, [(0.0, "Intro")])
 
+    def test_una_escena_que_no_es_objeto_se_salta(self):
+        plan = {"escenas": ["basura", {"tipo": "intro", "from": 0}]}
+        result = __import__("chapters").capitulos_desde_plan(plan)
+        self.assertEqual(result, [(0.0, "Intro")])
+
 
 class TestCapitulosDesdeShorts(unittest.TestCase):
     """capitulos_desde_shorts: tiempos ACUMULATIVOS sobre la salida final."""

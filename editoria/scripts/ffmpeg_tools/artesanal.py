@@ -17,8 +17,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, default_output, die, emit, info,
-                    probe, run, verify_output, ffmpeg_base, video_args)
+from _comun import (STATE, add_common, apply_common, asegurar_padre, ayudar, default_output, die,
+                    display_size, emit, info, probe, run, verify_output, ffmpeg_base, video_args)
 from _plataforma import dir_temp
 
 
@@ -74,9 +74,6 @@ def main():
     ap.add_argument("--sin-vineta", action="store_true")
     ap.add_argument("--crf", type=int, default=18, help="CRF de salida (default 18)")
     add_common(ap)
-    import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "."))
-    from _comun import ayudar
     ayudar(ap, {'--sin-parpadeo': 'sin parpadeo de proyector', '--sin-papel': 'sin textura de papel', '--sin-vineta': 'sin viñeta en los bordes'})
     args = ap.parse_args()
     apply_common(args)
@@ -91,8 +88,7 @@ def main():
     meta = probe(args.input)
     if not meta.get("video"):
         die("el input no tiene stream de video")
-    vw = meta["video"].get("width") or 1080
-    vh = meta["video"].get("height") or 1920
+    vw, vh = display_size(meta["video"])
     fps_v = meta["video"].get("fps") or 30
 
     papel_path = None
@@ -109,6 +105,8 @@ def main():
                 papel_path = papel_tmp
 
         output = args.output or default_output(args.input, "artesanal")
+        if not STATE.dry_run:
+            asegurar_padre(output)
         dur = meta.get("duration") or 0
         cmd = ffmpeg_base() + ["-i", args.input]
         if papel_path:

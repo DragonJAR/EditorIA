@@ -26,8 +26,13 @@ STOPWORDS = set(
     "sobre entre hasta desde esta este esto son sea the a an of to in is are "
     "for with on as at be or and".split()
 )
-TAG_RE = re.compile(r"<[^/!][^>]*>")
+TAG_RE = re.compile(r"<[A-Za-z/!][^>]*>")
 ENTRY_START_RE = re.compile(r"^-\s+\d{4}-\d{2}-\d{2}\s+·")
+
+
+def contiene_etiquetas(texto):
+    return any(TAG_RE.search(re.sub(r"<!--.*?-->", "", linea))
+               for linea in texto.splitlines())
 
 
 def palabras(texto):
@@ -110,7 +115,7 @@ def main():
         sys.exit("error: titulo y detalle no pueden estar vacios")
     if len(titulo) > 90:
         sys.exit("error: titulo demasiado largo (max 90 caracteres)")
-    if TAG_RE.search(titulo) or TAG_RE.search(detalle):
+    if contiene_etiquetas(titulo) or contiene_etiquetas(detalle):
         sys.exit("error: angle brackets prohibidos en la skill (los rechaza el validador)")
 
     if a.destino == "ref":

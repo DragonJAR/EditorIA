@@ -58,6 +58,8 @@ def capitulos_desde_plan(plan):
     escenas = plan.get("escenas") or []
     caps = []
     for i, e in enumerate(escenas):
+        if not isinstance(e, dict):
+            continue
         titulo = e.get("titulo") or e.get("capitulo") or humanizar(e.get("tipo", f"escena {i+1}"))
         try:
             t = float(e.get("from", 0))
@@ -77,6 +79,8 @@ def capitulos_desde_shorts(plan):
     caps = []
     t = 0.0
     for i, s in enumerate(segs):
+        if not isinstance(s, dict):
+            continue
         titulo = s.get("titulo") or humanizar(s.get("id", f"segmento {i+1}"))
         caps.append((t, titulo))
         try:

@@ -293,6 +293,15 @@ class TestVelo(unittest.TestCase):
         alfa = Image.open(ruta).getchannel("A")
         self.assertEqual(alfa.getpixel((160, 2)), 0)
 
+    def test_velo_a_sangre_va_debajo_de_la_tipografia(self):
+        base = _fondo(os.path.join(self.tmp, "base.mp4"))
+        capa = _capa_con_alfa(os.path.join(self.tmp, "capa.mov"))
+        salida = os.path.join(self.tmp, "sub", "final.mp4")
+        _avisos, cmd = comp.componer(base, capa, salida, velo="auto", fps=24)
+        self.assertTrue(os.path.isfile(salida))
+        fc = cmd[cmd.index("-filter_complex") + 1]
+        self.assertIn("[mm][2:v]overlay=0:0:format=auto[mmv];[mmv][ov]overlay=0:0:format=auto", fc)
+
 
 class TestCLI(unittest.TestCase):
     """La CLI: lo que el agente copia y pega."""

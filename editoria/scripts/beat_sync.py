@@ -27,12 +27,29 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ffmpeg_tools"))
 from _comun import asegurar_padre  # noqa: E402
+from beat_file import finito, finito_positivo  # noqa: E402
+
+
+def _bpm_de(grid):
+    """BPM usable de una rejilla, o None si colgaria o dividiria por cero."""
+    if not isinstance(grid, dict):
+        return None
+    bpm = grid.get("bpm")
+    return bpm if finito_positivo(bpm) else None
 
 
 def beats_hasta(grid, duracion):
     """Genera todos los tiempos de beat de la rejilla hasta `duracion`."""
-    beat = 60.0 / grid["bpm"]
-    t = grid["beat0"]
+    bpm = _bpm_de(grid)
+    if bpm is None:
+        raise ValueError(f"bpm invalido en rejilla: {grid.get('bpm') if isinstance(grid, dict) else grid!r}")
+    beat0 = grid.get("beat0", 0.0)
+    if not finito(beat0):
+        raise ValueError(f"beat0 invalido en rejilla: {beat0!r}")
+    if not finito(duracion) or duracion < 0:
+        raise ValueError(f"duracion invalida: {duracion!r}")
+    beat = 60.0 / bpm
+    t = beat0
     out = []
     while t <= duracion + 1e-9:
         out.append(t)
@@ -82,8 +99,13 @@ def sincronizar_escenas(escenas, grid, duracion, mover_cortes=True, ventana_max_
     - no se desplazan cortes adyacentes a escenas que contengan locución hablada (`voz`).
     - cada ENTRADA cae en el medio beat más cercano (corcheas).
     Devuelve (escenas nuevas, informe {cortes, entradas, desvio_max})."""
-    beat = 60.0 / grid["bpm"]
-    b0 = grid["beat0"]
+    bpm = _bpm_de(grid)
+    if bpm is None:
+        raise ValueError(f"bpm invalido en rejilla: {grid.get('bpm') if isinstance(grid, dict) else grid!r}")
+    beat = 60.0 / bpm
+    b0 = grid.get("beat0", 0.0)
+    if not finito(b0):
+        raise ValueError(f"beat0 invalido en rejilla: {b0!r}")
     c0 = grid.get("compas0", b0)
     n = int((duracion - b0) / beat) + 2
     beats = [b0 + i * beat for i in range(-1, n)]
@@ -140,9 +162,10 @@ def medir_sincronia(escenas, grid, duracion, fps=30):
     - cortes_compas_pct: % de cortes entre escenas en el "uno" de un compás;
     - azar_pct: lo que daría el azar (ventana de ±1 frame cada medio beat).
     Versión de la métrica: 1."""
-    if not grid.get("bpm") or grid["bpm"] <= 0:
-        raise ValueError(f"bpm invalido en rejilla: {grid.get('bpm')!r}")
-    beat = 60.0 / grid["bpm"]
+    bpm = _bpm_de(grid)
+    if bpm is None:
+        raise ValueError(f"bpm invalido en rejilla: {grid.get('bpm') if isinstance(grid, dict) else grid!r}")
+    beat = 60.0 / bpm
     tol = 1.0 / max(1, fps)
     b0, c0 = grid["beat0"], grid.get("compas0", grid["beat0"])
 
@@ -185,8 +208,10 @@ def main():
     for k in ("bpm", "beat0"):
         if k not in grid:
             sys.exit(f"el grid no trae la clave {k!r} (¿lo genero beat_grid.py?)")
-    if not grid["bpm"] > 0:
+    if _bpm_de(grid) is None:
         sys.exit(f"bpm invalido en el grid: {grid['bpm']!r}")
+    if not finito(grid.get("beat0", 0.0)):
+        sys.exit(f"beat0 invalido en el grid: {grid.get('beat0')!r}")
     if not (0 < args.ventana <= 0.5):
         sys.exit("--ventana debe estar en (0, 0.5]")
 

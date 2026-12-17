@@ -26,6 +26,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,12 +53,25 @@ def ventana(W, H, tw, th):
     return float(W), W * th / tw
 
 
+def dims_display(meta):
+    """Ancho x alto como se VE (Display Matrix / rotate), no el coded size."""
+    v = meta.get("video") or {}
+    w, h = v.get("width") or 0, v.get("height") or 0
+    if abs(v.get("rotation") or 0) in (90, 270):
+        return h, w
+    return w, h
+
+
 def ruta_modelo():
     return os.path.join(os.path.expanduser("~/.cache/editoria/modelos"), MODELO)
 
 
 def _modelo():
-    """El modelo YuNet: de la cache o descargado (232 KB, hash verificado)."""
+    """El modelo YuNet: de la cache o descargado (232 KB, hash verificado).
+
+    El temporal es unico por proceso (NamedTemporaryFile en el mismo dir) para
+    que dos descargas concurrentes no compartan `<ruta>.part` ni se borren
+    el archivo a medias (AUD-05 B-05)."""
     ruta = ruta_modelo()
     if os.path.isfile(ruta):
         return ruta
@@ -71,29 +85,58 @@ def _modelo():
     if hashlib.sha256(datos).hexdigest() != MODELO_SHA256:
         die(f"el modelo descargado no es el esperado (sha256); bajalo a mano de {MODELO_URL} "
             f"y dejalo en {ruta}", kind="input")
-    tmp = ruta + ".part"
-    with open(tmp, "wb") as fh:
-        fh.write(datos)
-    os.replace(tmp, ruta)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+                dir=os.path.dirname(ruta), prefix=MODELO + ".", suffix=".part",
+                delete=False) as fh:
+            tmp_path = fh.name
+            fh.write(datos)
+        os.replace(tmp_path, ruta)
+        tmp_path = None
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
     return ruta
 
 
 def _cuadros(path, ancho, alto, fps, vf_previo=""):
-    """Cuadros BGR (uint8 alto x ancho x 3) del video, uno por uno, por ffmpeg."""
+    """Cuadros BGR (uint8 alto x ancho x 3) del video, uno por uno, por ffmpeg.
+
+    Fail-loud como grade.muestrear: si ffmpeg falla o no entrega frames, die
+    (no se interpreta como «sin cara» ni se deja un mp4 vacio de 262 B)."""
     import numpy as np
-    proc = subprocess.Popen([require_tool("ffmpeg"), "-v", "error", "-nostdin", "-i", path, "-vf",
-                             f"{vf_previo}fps={fps},scale={ancho}:{alto},format=bgr24",
-                             "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    proc = subprocess.Popen(
+        [require_tool("ffmpeg"), "-v", "error", "-nostdin", "-i", path, "-vf",
+         f"{vf_previo}fps={fps},scale={ancho}:{alto},format=bgr24",
+         "-f", "rawvideo", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     n = ancho * alto * 3
+    contados = 0
+    err = b""
     try:
         while True:
             raw = proc.stdout.read(n)
             if len(raw) < n:
                 break
+            contados += 1
             yield np.frombuffer(raw, np.uint8).reshape(alto, ancho, 3)
     finally:
-        proc.stdout.close()
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            err = proc.stderr.read() or b""
+            proc.stderr.close()
         proc.wait()
+    # 0 frames = fallo real (input malo / filtro invalido). Si ya hubo frames y
+    # el consumidor cerro el generador, ffmpeg puede salir !=0 por SIGPIPE: OK.
+    if contados == 0:
+        tail = err.decode(errors="replace")[-800:].strip()
+        die(f"no se pudieron leer cuadros de {path}"
+            + (f":\n{tail}" if tail else " (0 frames)"), kind="ffmpeg")
 
 
 def detectar(path, W, H, vf_previo=""):
@@ -181,9 +224,7 @@ def reencuadrar_cara(entrada, salida, meta, tw, th, crf):
     except ImportError:
         die(f"--modo cara necesita OpenCV y scipy: {INSTALAR} "
             "(mientras tanto: --modo crop con --crop-y)", kind="input")
-    W, H = meta["video"]["width"], meta["video"]["height"]
-    if abs(meta["video"].get("rotation") or 0) in (90, 270):
-        W, H = H, W                                  # ffmpeg ya gira los cuadros al decodificar
+    W, H = dims_display(meta)                        # ffmpeg ya gira los cuadros al decodificar
     vf_previo, out_meta = "", meta
     if meta["video"].get("hdr"):
         from grade import filtro_tosdr               # una sola receta de tonemap
@@ -258,7 +299,7 @@ def main():
     meta = probe(args.input)
     if not meta.get("video"):
         die("el input no tiene stream de video")
-    vw, vh = meta["video"]["width"], meta["video"]["height"]
+    vw, vh = dims_display(meta)
     if (vw, vh) == (tw, th):
         die(f"el video ya esta en {args.formato}")
 
@@ -274,6 +315,7 @@ def main():
     cmd = ffmpeg_base() + ["-i", args.input]
     if args.modo == "crop":
         # scale para cubrir + crop centrado en X; crop-y desplaza la ventana vertical
+        # in_w/in_h ya son display (ffmpeg aplica la Display Matrix al decodificar)
         vf = (f"scale={tw}:{th}:force_original_aspect_ratio=increase,"
               f"crop={tw}:{th}:'(in_w-{tw})/2':'(in_h-{th})*{args.crop_y}',format=yuv420p")
         cmd += ["-vf", vf, "-map", "0:v"]

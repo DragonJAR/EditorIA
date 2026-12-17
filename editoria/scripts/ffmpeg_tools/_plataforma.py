@@ -215,6 +215,7 @@ def resolver_fuente(*nombres: str, generica: Optional[str] = None) -> Optional[s
                 familia = lineas[1].strip().lower() if len(lineas) > 1 else ""
                 pedido = Path(nombre).stem.lower()
                 if (p.returncode == 0 and ruta and os.path.exists(ruta)
+                        and familia and pedido
                         and (pedido in familia or familia in pedido)):
                     return ruta
             except (OSError, subprocess.TimeoutExpired):

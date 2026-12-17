@@ -45,7 +45,7 @@ from _plataforma import dir_temp  # noqa: E402
 from speech_estimate import AIRE_VOZ  # noqa: E402  el aire de voz (la misma
 from speech_estimate import RITMOS as RITMOS_ESTIMADOR  # noqa: E402
 from speech_estimate import detectar_idioma, silabas  # noqa: E402
-from voz_off import texto_hablado, verificar_reloj  # noqa: E402
+from voz_off import duracion as _duracion, escenas_ordenadas, texto_hablado, verificar_reloj  # noqa: E402
 
 # Velocidad por defecto en palabras por minuto. La de `say` es 175; 178 es lo
 # que usan las piezas de la demo y suena menos apurada.
@@ -222,16 +222,6 @@ def cache_dir():
     return d
 
 
-def _duracion(path):
-    """Duracion real de un archivo de audio (ffprobe)."""
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                        "-of", "csv=p=0", path], capture_output=True, text=True)
-    try:
-        return float(r.stdout.strip() or 0)
-    except ValueError:
-        return 0.0
-
-
 def cache_path(texto, voz, velocidad, backend):
     """Clave de caché por contenido: el mismo texto+voz+velocidad reusa el wav.
 
@@ -376,7 +366,7 @@ def main():
     plan = leer_json(a.plan, "el plan")
     if "escenas" not in plan:
         die("el plan no tiene 'escenas'")
-    escenas = sorted(plan["escenas"], key=lambda s: s["from"])
+    escenas = escenas_ordenadas(plan["escenas"])
     segs = []
     guion = []
     for e in escenas:

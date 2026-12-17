@@ -80,6 +80,8 @@ class TestConstructores(unittest.TestCase):
             AC.filtro_vhs(1080, 1920, 0)
         with self.assertRaises(SystemExit):
             AC.cadena_resplandor(1080, 1920, fuerza=5)
+        c0 = AC.cadena_resplandor(1080, 1920, umbral=0.0)
+        self.assertNotIn("0/0 0/0", ";".join(c0))
 
 
 class TestEfectosEnPixeles(unittest.TestCase):
@@ -144,6 +146,10 @@ class TestEfectosEnPixeles(unittest.TestCase):
         ruta = self.aplicar("resplandor", "--fuerza", "0.9")
         self.dims_y_audio(ruta)
         self.assertGreater(frames(ruta)[5].mean(), self.base[5].mean() + 1.0)
+
+    def test_resplandor_umbral_cero_no_crashea_curves(self):
+        ruta = self.aplicar("resplandor", "--umbral", "0", "--fuerza", "0.5")
+        self.dims_y_audio(ruta)
 
     def test_vhs_dibuja_lineas_de_barrido(self):
         ruta = self.aplicar("vhs")

@@ -19,6 +19,7 @@ Run with: python3 -m unittest discover -s SKILL/scripts/_tests
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -269,6 +270,73 @@ class CerrarTip(unittest.TestCase):
         vivos = C._puertas_vivas()
         self.assertNotIn(senuelo.pid, vivos,
                          "un python que NO ejecuta la puerta no es una puerta")
+
+    def test_detecta_puerta_con_flags(self):
+        puerta = os.path.join(self.dir, "skill")
+        os.makedirs(puerta)
+        script = os.path.join(puerta, "validate_skill.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import time\ntime.sleep(30)\n")
+        senuelo = subprocess.Popen(
+            [sys.executable, script, "--cabecera"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(senuelo.kill)
+        time.sleep(0.3)
+        self.assertIn(senuelo.pid, C._puertas_vivas(),
+                      "una puerta real con flags tiene que contar")
+        self.assertEqual(C._script_python(
+            shlex.split(f'{sys.executable} "/tmp/skill con espacios/validate_skill.py" --cabecera')),
+            "/tmp/skill con espacios/validate_skill.py")
+
+    def test_modos_python_que_no_ejecutan_script_no_son_puerta(self):
+        for args in (["-c", "pass", CERRAR], ["-m", "time", CERRAR],
+                     ["--", CERRAR, "validate_skill.py"]):
+            with self.subTest(args=args):
+                self.assertEqual(C._script_python([sys.executable, *args]),
+                                 CERRAR if args[0] == "--" else None)
+
+    def test_opciones_python_con_valor_no_ocultan_la_puerta(self):
+        ruta = os.path.join(SCRIPTS, "validate_skill.py")
+        self.assertEqual(C._script_python(
+            [sys.executable, "-W", "ignore", ruta, "--cabecera"]), ruta)
+        self.assertEqual(C._script_python(
+            [sys.executable, "-X", "dev", ruta]), ruta)
+        self.assertEqual(C._script_python(
+            [sys.executable, "--check-hash-based-pycs", "always", ruta]), ruta)
+        self.assertIsNone(C._script_python(["/bin/bash", "-c", ruta]))
+        for args in (["-", ruta], ["--bad-option", ruta], ["-c", ruta],
+                     ["-m", "validate_skill", ruta], ["--", "-", ruta]):
+            with self.subTest(args=args):
+                self.assertIsNone(C._script_python([sys.executable, *args]))
+
+    def test_opciones_python_estandar_no_ocultan_la_puerta(self):
+        ruta = os.path.join(SCRIPTS, "validate_skill.py")
+        for flag in ("-b", "-B", "-d", "-E", "-i", "-I", "-O", "-OO", "-P",
+                     "-q", "-s", "-S", "-u", "-v", "-x", "-OOu", "-IB", "-Es"):
+            with self.subTest(flag=flag):
+                self.assertEqual(C._script_python([sys.executable, flag, ruta]), ruta)
+        for flag in ("-h", "-V"):
+            with self.subTest(flag=flag):
+                self.assertIsNone(C._script_python([sys.executable, flag, ruta]))
+        for args in (["-W"], ["-X"], ["--check-hash-based-pycs"]):
+            with self.subTest(args=args):
+                self.assertIsNone(C._script_python([sys.executable, *args]))
+
+    def test_reconstruye_ruta_con_espacios_desde_ps(self):
+        ruta = os.path.join(self.dir, "skill con espacios", "validate_skill.py")
+        os.makedirs(os.path.dirname(ruta))
+        with open(ruta, "w", encoding="utf-8") as f:
+            f.write("import time\ntime.sleep(30)\n")
+        senuelo = subprocess.Popen(
+            [sys.executable, ruta, "--cabecera"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(senuelo.kill)
+        time.sleep(0.3)
+        self.assertIn(senuelo.pid, C._puertas_vivas())
+        argv = shlex.split(f"{sys.executable} {ruta} --cabecera")
+        self.assertEqual(C._ruta_script_ps(argv), ruta)
+        self.assertIsNone(C._ruta_script_ps(
+            [sys.executable, "-c", ruta]))
 
     def test_la_puerta_que_me_lanzo_no_es_otra_puerta(self):
         """La puerta que nos corre NO cuenta como medicion ajena: somos parte de ella.

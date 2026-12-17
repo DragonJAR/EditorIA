@@ -27,11 +27,24 @@ Uso:
 """
 import argparse
 import json
+import math
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ffmpeg_tools"))
 from _comun import asegurar_padre  # noqa: E402
+
+
+def finito(valor):
+    """Numero real finito. bool no cuenta: es subclase de int."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return False
+    return math.isfinite(valor)
+
+
+def finito_positivo(valor):
+    """Numero real finito y mayor que 0."""
+    return finito(valor) and valor > 0
 
 
 def main():
@@ -49,11 +62,12 @@ def main():
                          "(los candidatos a impacto que se miden con beat_grid.py)")
     ap.add_argument("-o", "--salida", required=True, help="JSON de salida")
     a = ap.parse_args()
-    import math
-    if not math.isfinite(a.bpm) or a.bpm <= 0:
+    if not finito_positivo(a.bpm):
         ap.error(f"--bpm debe ser un numero finito mayor que 0 (recibido: {a.bpm})")
-    if not math.isfinite(a.duracion) or a.duracion <= 0:
+    if not finito_positivo(a.duracion):
         ap.error(f"--duracion debe ser un numero finito mayor que 0 (recibido: {a.duracion})")
+    if not finito(a.beat0):
+        ap.error(f"--beat0 debe ser un numero finito (recibido: {a.beat0})")
     asegurar_padre(a.salida)
 
     paso = 60.0 / a.bpm
@@ -70,6 +84,8 @@ def main():
             ini, fin = float(ini), float(fin)
         except ValueError:
             ap.error(f"--seccion mal formada: {s!r} (usa NOMBRE:INICIO:FIN)")
+        if not finito(ini) or not finito(fin):
+            ap.error(f"--seccion con tiempo no finito: {s!r}")
         secciones.append({
             "nombre": nombre,
             "inicio": ini,
@@ -83,13 +99,15 @@ def main():
             t = float(p)
         except ValueError:
             ap.error(f"--pico mal formado: {p!r} (usa segundos)")
+        if not finito(t):
+            ap.error(f"--pico debe ser un numero finito (recibido: {p!r})")
         picos.append({"t": round(t, 3), "fuerza": 1.0, "db": 0.0})
 
     doc = {"bpm": round(a.bpm, 2), "beat0": round(a.beat0, 3),
            "duracion": round(a.duracion, 2), "beats": beats,
            "secciones": secciones, "picos": picos}
     with open(a.salida, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2, ensure_ascii=False)
+        json.dump(doc, f, indent=2, ensure_ascii=False, allow_nan=False)
     print(f"OK {a.salida}: {len(beats)} beats a {a.bpm} BPM, "
           f"{len(secciones)} secciones, {len(picos)} picos")
 

@@ -202,14 +202,28 @@ def _segmentos_medidos(mid):
     return segmentos
 
 
-def detectar_cortes(video_path, duracion_total):
-    """Detecta cortes aproximados por silencio o cambios de plano."""
+def _cadencia_estandar(duracion_total):
+    """Cadencia viral fija. Solo cuando no hay silencios medidos, o si se pide."""
+    cadencia = [0.0, min(2.5, duracion_total * 0.25)]
+    curr = cadencia[-1]
+    paso = 3.5
+    while curr + paso < duracion_total - 1.5:
+        curr += paso
+        cadencia.append(round(curr, 2))
+    cadencia.append(round(duracion_total, 2))
+    return sorted(set(cadencia))
+
+
+def detectar_cortes(video_path, duracion_total, cadencia=False):
+    """Cortes por silencio. Los silencios medidos se conservan aunque sean
+    menos de 3: no se tiran para poner 2.5/6/10. La cadencia fija entra si
+    no se midio ningun silencio (el caso que ya cubre el test de segmentacion
+    sobre un archivo inexistente) o si `cadencia=True` lo pide."""
     script_silence = os.path.join(BASE, "scripts", "ffmpeg_tools", "silence.py")
     cortes = [0.0]
-    if os.path.isfile(script_silence):
+    if os.path.isfile(script_silence) and not cadencia:
         r = subprocess.run([sys.executable, script_silence, video_path, "-d", "0.25"],
                            capture_output=True, text=True)
-        # Parsear líneas de silencio si existen
         for ln in (r.stdout or "").splitlines():
             if "silence_start:" in ln:
                 try:
@@ -219,19 +233,13 @@ def detectar_cortes(video_path, duracion_total):
                 except Exception:
                     pass
 
-    # Si no detectó suficientes cortes o no hay audio, segmentar con cadencia viral estándar:
-    # Gancho: 0-2.5s, Segmento 1: 2.5-6.0s, Segmento 2: 6.0-10.0s, etc.
-    if len(cortes) < 3:
-        cadencia = [0.0, min(2.5, duracion_total * 0.25)]
-        curr = cadencia[-1]
-        paso = 3.5
-        while curr + paso < duracion_total - 1.5:
-            curr += paso
-            cadencia.append(round(curr, 2))
-        cadencia.append(round(duracion_total, 2))
-        cortes = sorted(list(set(cadencia)))
+    medidos = [t for t in cortes if t > 0]
+    if cadencia or not medidos:
+        cortes = _cadencia_estandar(duracion_total)
+        origen = "cadencia"
     else:
-        cortes = sorted(list(set(cortes + [round(duracion_total, 2)])))
+        cortes = sorted(set(cortes + [round(float(duracion_total), 2)]))
+        origen = "silencio"
 
     segmentos = []
     for i in range(len(cortes) - 1):
@@ -243,12 +251,13 @@ def detectar_cortes(video_path, duracion_total):
             "to": t1,
             "duracion": round(t1 - t0, 2),
             "rol": rol,
-            "tipo_sugerido": FAMILIAS_ESCENAS[rol][0]
+            "tipo_sugerido": FAMILIAS_ESCENAS[rol][0],
+            "origen": origen,
         })
     return segmentos
 
 
-def cmd_analizar(origen, es_url, out_dir):
+def cmd_analizar(origen, es_url, out_dir, cadencia=False):
     """Fase 1: Ingesta, extracción y descomposición viral del video."""
     out_dir = out_dir or os.path.join(os.getcwd(), "clon_trabajo")
     os.makedirs(out_dir, exist_ok=True)
@@ -269,9 +278,19 @@ def cmd_analizar(origen, es_url, out_dir):
                   "roles hook/cierre; los beats salen de la transcripcion por palabra "
                   "y los mosaicos, no de los cortes (referencia-video.md §3)")
     else:
-        segmentos = detectar_cortes(ref_data["video"], dur)
-        print("   el medidor no respondió: cortes por silencio y cadencia estándar "
-              "(menos preciso y SIN valor medido)")
+        segmentos = detectar_cortes(ref_data["video"], dur, cadencia=cadencia)
+        origen_cortes = segmentos[0].get("origen") if segmentos else "cadencia"
+        if origen_cortes == "silencio":
+            aviso = ""
+            if len(segmentos) < 3:
+                aviso = " (pocos: se conservan los medidos, sin inventar tiempos)"
+            print(f"   {len(segmentos)} cortes por silencio{aviso}")
+        elif cadencia:
+            print("   cadencia estándar pedida con --cadencia "
+                  "(no se usan los silencios medidos)")
+        else:
+            print("   el medidor no respondió: sin silencios medidos, cadencia estándar "
+                  "(menos preciso y SIN valor medido)")
 
     # Generar plantilla estructural
     plantilla = {
@@ -283,7 +302,10 @@ def cmd_analizar(origen, es_url, out_dir):
         "animacion_continua": continua,
         "medicion": {
             "fuente": ("scripts/ffmpeg_tools/scenes.py (scdet + envolvente RMS + picos)"
-                       if mid else "silencio + cadencia estándar (sin valor medido)"),
+                       if mid else (
+                           "silencios medidos (sin valor de pico)"
+                           if segmentos and segmentos[0].get("origen") == "silencio"
+                           else "cadencia estándar (sin silencios medidos)")),
             "orden": "audio" if mid else None,
         },
     }
@@ -485,6 +507,8 @@ def main():
     src.add_argument("--video", help="Ruta al video local de referencia")
     src.add_argument("--url", help="URL de video (YouTube, TikTok, etc.)")
     p_ana.add_argument("-o", "--out", help="Directorio de salida (default: ./clon_trabajo)")
+    p_ana.add_argument("--cadencia", action="store_true",
+                       help="ignora los silencios medidos y usa la cadencia viral fija")
 
     # Subcomando variar
     p_var = sub.add_parser("variar", help="Generar variantes a partir de una plantilla")
@@ -498,7 +522,7 @@ def main():
     if args.subcmd == "analizar":
         es_url = bool(args.url)
         origen = args.url if es_url else args.video
-        cmd_analizar(origen, es_url, args.out)
+        cmd_analizar(origen, es_url, args.out, cadencia=args.cadencia)
     elif args.subcmd == "variar":
         cmd_variar(args.plantilla, args.variantes, args.tema, args.out, marca_path=args.marca)
 

@@ -17,7 +17,7 @@ Uso:
     python scripts/puntuar.py final.mp4 --ejes "1=4,2=5,5=3,7=4"
 
 Salida: 0 si la pieza pasa el gate, 1 si no lo pasa, 2 si falta el juicio
-(ejes 1, 2, 5 y 7) o si la entrada no existe.
+(ejes 1, 2, 5 y 7), si la entrada no existe, o si una medicion no ocurrio.
 """
 import argparse
 import json
@@ -187,7 +187,8 @@ def main():
         description="Puntua la pieza con la rubrica de premios: cuatro ejes medidos y "
                     "cuatro de juicio, y aplica el gate de entrega.",
         epilog="Salida: 0 si pasa el gate (ningun eje bajo 4 y media >= 4.3), 1 si no lo "
-               "pasa, 2 si falta el juicio de los ejes 1, 2, 5 y 7.")
+               "pasa, 2 si falta el juicio de los ejes 1, 2, 5 y 7 o si una medicion "
+               "no ocurrio.")
     ap.add_argument("video", help="ruta del MP4 final a puntuar")
     ap.add_argument("--plan", help="ruta del plan.json (para medir composicion: letra, zona, solapes)")
     ap.add_argument("--plataforma", default="reels",
@@ -216,14 +217,17 @@ def main():
 
     try:
         defects = auto_qa.analisis_fino(args.video, dur, con_audio=True) or []
-    except Exception:
-        defects = []
+    except Exception as ex:
+        # El mismo corte que frames_de_video: sin medida no hay 5.0.
+        print(f"ERROR: no se pudo medir el acabado: {ex}", file=sys.stderr)
+        return 2
 
     try:
         res = delivery_check.check_file(args.video, args.plataforma)
         filas = res.get("rows", []) if isinstance(res, dict) else []
-    except Exception:
-        filas = []
+    except Exception as ex:
+        print(f"ERROR: no se pudo medir la entrega: {ex}", file=sys.stderr)
+        return 2
 
     plan_m = None
     if args.plan and os.path.exists(args.plan):

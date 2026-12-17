@@ -55,10 +55,10 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (STATE, color_hex, load_brand, video_args, add_common, apply_common, emit,
-                    aac_args, cfr_args, default_output, die, escape_filter_path, ffmpeg_base,
-                    info, leer_palabras, MissingFpsError, parse_time, parse_srt, probe, require_tool, run,
-                    transcribir_medio, verify_output, write_srt, acento_efectivo)
+from _comun import (STATE, asegurar_padre, color_hex, display_size, load_brand, video_args, add_common,
+                    apply_common, emit, aac_args, cfr_args, default_output, die, escape_filter_path,
+                    ffmpeg_base, info, leer_palabras, MissingFpsError, parse_time, parse_srt, probe,
+                    require_tool, run, transcribir_medio, verify_output, write_srt, acento_efectivo)
 
 ALIGN = {"bottom": 2, "top": 8, "center": 5, "bottom-left": 1, "bottom-right": 3,
          "top-left": 7, "top-right": 9}
@@ -337,10 +337,21 @@ def word_durations_from_audio(video, start, end, n_words, audio_stream=0):
         cs = max(5, int(round((b - prev) * 1.0)))  # bloques de 10 ms -> centisegundos
         out.append(cs)
         prev = b
-    out.append(max(5, total_cs - sum(out)))
+    min_cs = min(5, max(1, total_cs // n_words))
+    out.append(max(min_cs, total_cs - sum(out)))
     scale = total_cs / max(1, sum(out))
-    out = [max(5, int(round(x * scale))) for x in out]
-    out[-1] += total_cs - sum(out)
+    out = [max(min_cs, int(round(x * scale))) for x in out]
+    diff = total_cs - sum(out)
+    if diff >= 0:
+        out[-1] += diff
+    else:
+        need = -diff
+        for idx in sorted(range(len(out)), key=lambda i: out[i], reverse=True):
+            take = min(need, out[idx] - 1)
+            out[idx] -= take
+            need -= take
+            if need == 0:
+                break
     return out
 
 
@@ -518,18 +529,18 @@ def write_ass(cues, path, args, play_w, play_h, video=None):
         reales = cue[3] if len(cue) > 3 else None
         estilo = estilos_hab.get(((cue[4] if len(cue) > 4 else None) or "").upper(), "Default")
         cue_size = size
+        avail_fit = avail_w * (0.92 if args.bold else 1.0)
         if font_file:
             # libass dibuja en negrita si el estilo la pide y la medida de
             # PIL es en regular: sin este margen, el cue medido a 2 lineas
             # salia a 3 en el quemado
-            avail_fit = avail_w * (0.92 if args.bold else 1.0)
             cue_size, encogido = _fit_cue_size(
                 text, size, fit_min, args.max_lines, avail_fit, font_file)
             if encogido:
                 fit_reducidos += 1
         fijo = False
         if font_file and args.animate in ("pop", "slide"):   # escalan o se mueven: saltos fijos
-            text, fijo = _partir_fijo(text, cue_size, avail_w, font_file)
+            text, fijo = _partir_fijo(text, cue_size, avail_fit, font_file)
         text = text.replace("\n", "\\N")
         fx = "{\\fs%d}" % cue_size if cue_size != size else ""
         if fijo:
@@ -794,6 +805,7 @@ def main():
         else:
             srt_path = os.path.splitext(args.text or args.palabras)[0] + ".srt"
         if not STATE.dry_run:
+            asegurar_padre(srt_path)
             # con --hablantes el SRT conserva "ANA: ..." (releerlo restaura el color)
             write_srt([c[:2] + ((f"{c[4]}: " if args.hablantes and len(c) > 4 and c[4] else "") + c[2],)
                        for c in cues], srt_path)
@@ -806,6 +818,24 @@ def main():
         die("el video de input es requerido salvo que solo uses --text/--write-srt")
 
     output = args.output or default_output(args.input, "captioned")
+    if not STATE.dry_run:
+        asegurar_padre(output)
+
+    srt_reagrupado = False
+    if args.srt and not args.ass and (args.phrase_aware or args.corte_oracion):
+        cues = parse_srt(srt_path)
+        if args.hablantes:
+            cues = con_hablante(cues)
+        cues = phrase_aware(cues, max_words=args.phrase_words, oraciones=args.corte_oracion)
+        srt_reagrupado = True
+        info(f"reagrupados a {len(cues)} cues frase-conscientes (max {args.phrase_words} palabras)")
+        if args.mode == "mux" or not (args.animate != "none" or args.karaoke or args.hablantes):
+            srt_path = args.write_srt or (os.path.splitext(output)[0] + "_phrase.srt")
+            if not STATE.dry_run:
+                asegurar_padre(srt_path)
+                write_srt([c[:2] + ((f"{c[4]}: " if args.hablantes and len(c) > 4 and c[4] else "") + c[2],)
+                           for c in cues], srt_path)
+            info(f"escribi {srt_path} ({len(cues)} cues)")
 
     if args.mode == "mux":
         if not srt_path or (not os.path.exists(srt_path) and not (STATE.dry_run and (args.text or args.palabras))):
@@ -837,19 +867,18 @@ def main():
 
     fit_n = 0
     if (args.animate != "none" or args.karaoke or args.hablantes) and not args.ass:
-        cues_for_ass = cues if (args.text or args.palabras) else parse_srt(srt_path)
+        cues_for_ass = cues if (args.text or args.palabras or srt_reagrupado) else parse_srt(srt_path)
         if args.hablantes:
             cues_for_ass = con_hablante(cues_for_ass)
             args.colores_hablantes = colores_hablantes(args.hablantes, cues_for_ass, args.highlight_color)
             info("hablantes: " + ", ".join(f"{h}={c}" for h, c in args.colores_hablantes.items()))
-        if args.phrase_aware and not (args.text or args.palabras):
+        if (args.phrase_aware or args.corte_oracion) and not (args.text or args.palabras or srt_reagrupado):
             cues_for_ass = phrase_aware(cues_for_ass, max_words=args.phrase_words,
                                         oraciones=args.corte_oracion)
         ass_path = args.write_ass or os.path.splitext(output)[0] + ".ass"
-        w, h = meta["video"]["width"], meta["video"]["height"]
-        if meta["video"].get("rotation") in (90, -90, 270, -270):
-            w, h = h, w
+        w, h = display_size(meta["video"])
         if not STATE.dry_run:
+            asegurar_padre(ass_path)
             fit_n = write_ass(cues_for_ass, ass_path, args, w, h,
                               video=args.input if meta.get("audio") else None) or 0
             info(f"escribi {ass_path} ({len(cues_for_ass)} cues, animate={args.animate}, karaoke={args.karaoke})")

@@ -99,6 +99,17 @@ class TestAnclas(unittest.TestCase):
         self.assertIn(0, idx)
         self.assertEqual(idx[0][1], 3)
 
+    def test_el_indice_cuenta_lo_hablado_no_los_tags(self):
+        plan = _plan(escenas=[
+            {"tipo": "a", "from": 0.0, "to": 1.0, "voz": "[slowly] Hola mundo"},
+            {"tipo": "b", "from": 1.0, "to": 2.0, "voz": "A B C"},
+        ])
+        idx = M._indice_palabras_por_escena(plan)
+        self.assertEqual(idx[0], (0, 2))
+        self.assertEqual(idx[1], (2, 3))
+        pausa = _plan(voz="[long pause] Hola")
+        self.assertEqual(M._indice_palabras_por_escena(pausa)[0][1], 1)
+
 
 class TestDensidad(unittest.TestCase):
     def test_limites_de_densidad(self):

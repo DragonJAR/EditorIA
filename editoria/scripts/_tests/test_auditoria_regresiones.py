@@ -227,5 +227,60 @@ class TestAuditoriaQAYAux(unittest.TestCase):
         self.assertIn(".git", GE.IGNORADOS("/tmp", [".git", "a.py"]))
 
 
+class TestFix06Regresiones(unittest.TestCase):
+    """Regresiones de AUD-02 y AUD-03 en render_plan.py (FIX-06)."""
+
+    def test_dato_resuelto_antes_de_validar_esquema(self):
+        import render_plan as R
+        plan = {
+            "duracion": 3.0,
+            "datos": {"servicios": {"valor": 6, "fuente": "test"}},
+            "escenas": [{
+                "tipo": "gauge", "from": 0.0, "to": 3.0,
+                "valor": {"$dato": "servicios"}, "etiqueta": "Servicios",
+            }],
+        }
+        escenas = R.preparar_escenas(None, plan)
+        self.assertEqual(escenas[0]["valor"], 6)
+
+    def test_revisar_overlay_sin_frames_no_crashea(self):
+        import render_plan as R
+        with tempfile.TemporaryDirectory() as td:
+            avisos = R.revisar_overlay(td, 0, 30)
+        self.assertTrue(avisos)
+
+    def test_decimales_de_cientifica_y_nan(self):
+        import render_plan as R
+        self.assertEqual(R.decimales_de(1e-05), 3)
+        self.assertEqual(R.decimales_de(float("nan")), 0)
+        self.assertEqual(R.decimales_de(3.5), 1)
+        self.assertEqual(R.decimales_de(12), 0)
+
+    def test_color_de_temperatura_acepta_tupla_y_at_canonico(self):
+        import render_plan as R
+        self.assertEqual(R.color_de_temperatura({"color": [255, 0, 0]}), (255, 0, 0))
+        self.assertEqual(R._clave_temp("Hot"), "caliente")
+        self.assertEqual(R._clave_temp("Frío"), "frio")
+
+    def test_estrellas_no_perfora_alfa_tarjeta(self):
+        from PIL import Image, ImageDraw
+        import render_plan as R
+        layer = Image.new("RGBA", (R.W, R.H), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle([300, 800, 780, 1100], radius=28, fill=(26, 26, 26, 255))
+        R.estrellas(layer, 540, 950, 0.0, 5, tam=46, k=1.0)
+        self.assertEqual(layer.getpixel((540, 950))[3], 255)
+
+    def test_sc_hoy_acepta_cuenta_texto(self):
+        import render_plan as R
+        e = {
+            "tipo": "hoy", "from": 0.0, "to": 3.0,
+            "rotulo": "Hoy", "cuenta": "3 slots",
+            "tarjetas": [{"titulo": "A", "detalle": "B"}],
+            "at": {"rotulo": 0.0, "cuenta": 0.2, "tarjeta0": 0.4},
+        }
+        img = R.sc_hoy(R.Ctx(), e, 1.5)
+        self.assertIsNotNone(img)
+
+
 if __name__ == "__main__":
     unittest.main()
