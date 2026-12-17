@@ -110,9 +110,14 @@ class TestAuditoriaRenderPlan(unittest.TestCase):
 class TestAuditoriaFfmpegYComun(unittest.TestCase):
     def test_default_output_sin_doble_punto_ni_doble_guion(self):
         import _comun as C
-        self.assertEqual(C.default_output("/tmp/video.mp4", "_unido", ext=".mp4"), "/tmp/video_unido.mp4")
-        self.assertEqual(C.default_output("/tmp/video.mp4", "", ext=".gif"), "/tmp/video.gif")
-        self.assertEqual(C.default_output("/tmp/video.mp4", "grade"), "/tmp/video_grade.mp4")
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "video.mp4")
+            self.assertEqual(C.default_output(src, "_unido", ext=".mp4"),
+                             os.path.join(td, "video_unido.mp4"))
+            self.assertEqual(C.default_output(src, "", ext=".gif"),
+                             os.path.join(td, "video.gif"))
+            self.assertEqual(C.default_output(src, "grade"),
+                             os.path.join(td, "video_grade.mp4"))
 
     def test_helpers_dry_comun(self):
         import _comun as C
@@ -171,9 +176,11 @@ class TestAuditoriaQAYAux(unittest.TestCase):
 
     def test_comandos_copiables_sfx_con_barra_final(self):
         import _comandos_copiables as CC
-        partes, ok = CC._sustituir(["sfx/"], {"pack": "/tmp/pack_sfx", "stills": "/tmp/stills"})
-        self.assertTrue(ok)
-        self.assertEqual(partes, ["/tmp/pack_sfx"])
+        with tempfile.TemporaryDirectory() as td:
+            pack = os.path.join(td, "pack_sfx")
+            partes, ok = CC._sustituir(["sfx/"], {"pack": pack, "stills": os.path.join(td, "stills")})
+            self.assertTrue(ok)
+            self.assertEqual(partes, [pack])
 
     def test_speech_estimate_y_auditar_plan_malformados(self):
         import speech_estimate as SE

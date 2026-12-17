@@ -8543,8 +8543,8 @@ SIGNIFICADOS = {
     "hora": "hora mostrada (dato)",
     "icono": "emoji o 1–2 caracteres; si falta, sin icono",
     "iniciales": "iniciales del avatar",
-    "italica": "booleano: frase en itálica",
-    "itálica": "booleano: frase en itálica (alias)",
+    "italica": "texto: activa la itálica de la frase (alias del campo `itálica`)",
+    "itálica": "texto: activa la itálica de la frase (el display en itálica)",
     "izquierda": "texto/columna izquierda",
     "lado": "izquierda | derecha",
     "likes": "cantidad de likes; si falta, no hay línea de likes",
@@ -8781,6 +8781,14 @@ def errores_de_esquema(e, i=0):
             continue
         if c in e and e[c] is not None:
             v, t = e[c], p["tipo"]
+            # `itálica` (y su alias `italica`) acepta SOLO texto: el plan declara
+            # un texto que activa la itálica, no un bool (un bool salía como
+            # error "debe ser texto, no bool").
+            if c in ("itálica", "italica") and not isinstance(v, str):
+                out.append(f"escena {i+1} ({tipo}): `{c}` debe ser texto "
+                           f"(el display en itálica), no {type(v).__name__} "
+                           f"({json.dumps(v, ensure_ascii=False)[:40]})")
+                continue
             ok = ((t == "texto" and isinstance(v, (str, int, float)) and not isinstance(v, bool))
                   or ((t.startswith("número") or t == "entero") and isinstance(v, (int, float, str))
                       and not isinstance(v, bool))

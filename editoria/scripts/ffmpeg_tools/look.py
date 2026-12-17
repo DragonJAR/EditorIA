@@ -32,6 +32,16 @@ def timecode_filter(font_prefix):
     return f"drawtext=text='%{{pts\\:hms}}':{font_prefix}{FONT}"
 
 
+def hdr_tonemap_filter(v):
+    """Tone-map HDR (zscale → gbrpf32le → zscale a bt709) para juzgar
+    colores como los vería un eyector SDR. `v` es el dict de video de probe()."""
+    return (f"zscale=tin={v.get('color_transfer') or 'arib-std-b67'}"
+            f":pin={v.get('color_primaries') or 'bt2020'}"
+            f":min={v.get('color_space') or 'bt2020nc'}:rin=tv:t=linear:npl=1000,"
+            "format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable,"
+            "zscale=t=bt709:m=bt709:r=tv,format=yuv420p,")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -61,12 +71,7 @@ def main():
     tc = "" if args.no_timecode else "," + timecode_filter(font_prefix)
     # fuentes HDR: tone-map para el PNG, asi se juzgan colores representativos
     if meta["video"].get("hdr"):
-        v = meta["video"]
-        tm = (f"zscale=tin={v.get('color_transfer') or 'arib-std-b67'}"
-              f":pin={v.get('color_primaries') or 'bt2020'}"
-              f":min={v.get('color_space') or 'bt2020nc'}:rin=tv:t=linear:npl=1000,"
-              "format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable,"
-              "zscale=t=bt709:m=bt709:r=tv,format=yuv420p,")
+        tm = hdr_tonemap_filter(meta["video"])
         tc = "," + tm.rstrip(",") + tc
         info("fuente HDR: los frames se tone-mapean a SDR para visualizacion")
     outputs = []
@@ -77,7 +82,7 @@ def main():
         meta_b = probe(args.compare)
         tc_b = "" if args.no_timecode else f",{timecode_filter(font_prefix)}"
         if (meta_b.get("video") or {}).get("hdr"):
-            tm_b = hdr_tonemap_filter()
+            tm_b = hdr_tonemap_filter(meta_b["video"])
             tc_b = "," + tm_b.rstrip(",") + tc_b
         for t in args.at:
             try:

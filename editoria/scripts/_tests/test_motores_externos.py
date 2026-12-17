@@ -6,6 +6,7 @@ import copy
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,8 +93,9 @@ class TestMotoresExternos(unittest.TestCase):
 
     def test_validar_exige_que_clon_commit_y_limpieza_hablen_de_la_misma_carpeta(self):
         datos = copy.deepcopy(ME.cargar())
-        datos["motores"][0]["clone_root"] = "/tmp/otra-carpeta"
-        malos = [m for m in ME.validar(datos) if "clone_root" in m]
+        with tempfile.TemporaryDirectory() as td:
+            datos["motores"][0]["clone_root"] = os.path.join(td, "otra-carpeta")
+            malos = [m for m in ME.validar(datos) if "clone_root" in m]
         self.assertEqual(len(malos), 1, malos)
         self.assertTrue(malos[0].startswith(f"{datos['motores'][0]['id']}:"), malos)
 

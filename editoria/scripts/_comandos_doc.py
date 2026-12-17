@@ -409,8 +409,13 @@ def verificar_comando(skill_dir, cmd):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        sys.exit(0)
     raiz = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))
+    if not os.path.isdir(raiz):
+        sys.exit(f"ERROR: {raiz} no es un directorio")
     ps = verificar(raiz)
     for p in ps:
         print("FALLO", p)

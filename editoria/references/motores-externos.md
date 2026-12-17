@@ -36,7 +36,7 @@ se reabre un menú «anidoodle vs canvas» ni «huashu vs estilos-codigo».
    clon y nada de lo que sigue se instala. Subir ese SHA es volver a leer
    el repo.
 4. Montar el MP4/PNG/GIF resultante en el EDL / plan de la pieza.
-5. Limpiar `/tmp/<clone>`. No submodule. No vendorizar.
+5. Limpiar `/tmp/clone`. No submodule. No vendorizar.
 6. Puerta: `qa_entrega.py`.
 
 ## 2. Relación con el resto del mapa

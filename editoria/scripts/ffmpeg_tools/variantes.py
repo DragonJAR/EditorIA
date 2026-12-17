@@ -22,7 +22,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _comun import (add_common, apply_common, die, info, probe, require_tool, run,
+from _comun import (add_common, apply_common, die, emit, info, probe, require_tool, run,
                     verify_output, ffmpeg_base, video_args, aac_args)
 
 

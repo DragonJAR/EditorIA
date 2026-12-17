@@ -226,7 +226,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pl = sub.add_parser("listar", help="Lista los motores adoptados")
-    pl.add_argument("--json", action="store_true")
+    pl.add_argument("--json", action="store_true", help="Salida JSON del listado")
     pl.set_defaults(func=_cmd_listar)
 
     pr = sub.add_parser("receta", help="Imprime clone→commit→setup→usar→rm")
@@ -234,12 +234,12 @@ def main(argv=None):
     pr.set_defaults(func=_cmd_receta)
 
     pv = sub.add_parser("validar", help="Valida el JSON")
-    pv.add_argument("--json", action="store_true")
+    pv.add_argument("--json", action="store_true", help="Salida JSON de la validación")
     pv.set_defaults(func=_cmd_validar)
 
     pres = sub.add_parser("resolver", help="Alias → id canónico")
-    pres.add_argument("nombre")
-    pres.add_argument("--json", action="store_true")
+    pres.add_argument("nombre", help="Alias del motor a resolver")
+    pres.add_argument("--json", action="store_true", help="Salida JSON del resuelto")
     pres.set_defaults(func=_cmd_resolver)
 
     args = p.parse_args(argv)

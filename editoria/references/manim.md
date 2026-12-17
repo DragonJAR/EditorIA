@@ -28,7 +28,7 @@ python scripts/motores_externos.py receta --id manim
 ## Flujo (resumen; detalle en el SKILL del clone)
 
 1. Sesión plana fuera del cwd del usuario:
-   `SESSION_DIR="${MANIM_SKILL_HOME:-$HOME/.manim-skill}/<slug>"`.
+   `SESSION_DIR="${MANIM_SKILL_HOME:-$HOME/.manim-skill}/slug"`.
 2. Narración → TTS (si hay Kokoro) → `script.py` (una clase por escena) →
    `manim` → mux → `video.mp4`.
 3. Preview barato (854×480 @ 15 fps) antes del render final.

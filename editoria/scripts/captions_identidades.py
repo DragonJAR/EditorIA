@@ -79,7 +79,7 @@ def receta(cid, video="entrada.mp4", datos=None):
     lineas = [
         f"# identidad: {cid} · preferir={fila['preferir']}",
         f"# ocasión: {fila.get('ocasion', '')}",
-        f"# flujo: references/flujo-talking-head.md",
+        "# flujo: references/flujo-talking-head.md",
     ]
     if fila["preferir"] == "nativo":
         ruta = (fila.get("ruta") or "").replace("VIDEO", video)

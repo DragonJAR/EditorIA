@@ -33,7 +33,7 @@ python scripts/motores_externos.py receta --id pintura-cpu
 ## Cómo se produce
 
 1. Clonar + `pip install -r requirements.txt` (receta).
-2. Correr un `examples/<estilo>.py out.png --stages stages/` o la API `lib/`.
+2. Correr un `examples/estilo.py out.png --stages stages/` o la API `lib/`.
 3. Montar PNG/GIF en el EDL; la puerta es la de siempre.
 4. Limpiar `/tmp/claude-drawing-skill`. No vendorizar ejemplos ni thumbs.
 

@@ -12,7 +12,7 @@ metadata:
 
 # EditorIA
 
-Swiss Army knife for creating dynamic, professional videos of any kind, for any brand or in free mode. Every deliverable must look fluid, intentional, and festival-grade. Produces animated summaries, kinetic typography, plan-driven ads, cinematic films, and vertical social pieces across Windows 10/11, macOS (Intel and Apple Silicon), and Linux (see `references/instalacion.md`).
+Swiss Army knife: videos of any kind, for any brand or in free mode. Every deliverable must look fluid, intentional, and festival-grade. Produces animated summaries, kinetic typography, plan-driven ads, cinematic films, and vertical social pieces across Windows 10/11, macOS (Intel and Apple Silicon), and Linux (see `references/instalacion.md`).
 
 ## Critical
 
@@ -33,7 +33,7 @@ Swiss Army knife for creating dynamic, professional videos of any kind, for any 
   version possible meanwhile. Never deliver less in silence: a piece delivered
   without its 3D or without its audio, and nobody told, is an incomplete piece
   (`references/capacidades.md`).
-- **Coherence rule**: a piece is one continuous shot, not a list of effects. Declare the camera in the plan (`"camara"`) so it never restarts at a cut, and give the scenes that share a frame the same `"zona"` so the content keeps its place.
+- **Coherence rule**: a piece is one continuous shot, not a list of effects: declare the camera in the plan (`"camara"`) so it never restarts at a cut, and give the scenes sharing a frame the same `"zona"`.
 - **Paid work rule**: Agree TTS or AI-music work and its expected cost with the user before calling a paid API, record it in the project's `BRIEF.md` (`scripts/proyecto.py`), and treat anything beyond that agreement as the user's decision. After an interruption, resume from the project files and produced material; never pay twice for the same voice or music.
 
 ## Motor Selector
@@ -93,7 +93,7 @@ Step 5 for an animated piece (with `--plan`), Step 6 for an edited one
 
 ## Instructions
 
-`references/mapa.md` is the index of this skill: 76 references with one canonical source per idea, the reading path for each kind of task, and the rule that no file is an island. Read it before anything else, and when a rule seems to live in two places. The skill's own vocabulary (mancha, spot, remate, hold, pack, gate) is in `references/glosario.md`.
+`references/mapa.md` is the index of this skill: 76 references, one canonical source per idea. Read it before anything else; if a rule appears twice, prefer the map. The skill's own vocabulary (mancha, spot, remate, hold, pack, gate) is in `references/glosario.md`.
 
 **Two paths. Pick one before you touch a file:**
 
@@ -126,11 +126,11 @@ Run it before writing the plan and again whenever the brief changes. It never ov
 
 Before the plan, decide the look instead of defaulting to it (`references/direccion-de-arte.md`): inventory what only this subject has, write the argument as claims with proof (a scene with no claim is deleted), pick the mode (persuade, explain, demonstrate, experience), then deal directions and choose one. `python scripts/direccion_arte.py repartir --brief "video de ciberseguridad" --sector ciberseguridad --tono demo --modo explicar --tiene capturas` deals three; `elegir ID --out FOLDER` writes `SISTEMA.md` (the durable visual decisions) and, when the motor composes it, `estilo.json` (a style pack usable with `--brand`). Fill in the idea sentence and pass the competitor test before building. The user's brief and any brand pack always win over the dealt direction.
 
-Then author the plan: write `plan.json` following `references/plan-video.md` (46 scene types, absolute times, optional `at` per element, `voz` field per scene when narrated). Pick the tone first (`references/tonos.md`). For **hook + narrative thread + retention**, follow the single source `references/dramaturgia.md` (gancho in 0–3 s, `siguiente` on every non-final scene, one arc template, anti-flatness) — do not invent a parallel checklist. See `scripts/escenas_muestra.json` for one sample of each scene type, and `scripts/demo_plan.json` for a six-scene piece with `siguiente` on every non-final scene and a piece-level `camara` (worked example, not a second catalog).
+Then author the plan: write `plan.json` following `references/plan-video.md` (46 scene types; `voz` per scene when narrated). Pick the tone first (`references/tonos.md`). For **hook + narrative thread + retention**, follow `references/dramaturgia.md` (gancho in 0–3 s, `siguiente` on every non-final scene, anti-flatness): no parallel checklist. See `scripts/escenas_muestra.json` for one sample of each scene type; `scripts/demo_plan.json` is the worked example, not a second catalog.
 
 Before writing the scenes, write the argument: one claim per scene with the proof that carries it, in plain text (`references/copy.md` §1), then the bridge to the next scene (`siguiente`). The order of that list is the order of the video, and it is what keeps a piece from falling into the stock sequence.
 
-Then pick from the **one catalog by intent, not by provenance**: `references/intencion-escena.md` is the reverse index (what the client asks for → which option → how to produce). `scripts/repertorio.py` is the single choice surface (plan scenes + face-track overlays + UI gestures + caption identities); motors are metadata on the option. `scripts/demo_plan.json` is one worked example, not the template — deal the hand first, then let the argument adjust it. For any option, `repertorio.py resolver --id …` says how to produce.
+Then pick from the **one catalog by intent, not by provenance**: `references/intencion-escena.md` is the reverse index (what the client asks for → which option → how to produce). `scripts/repertorio.py` is the single choice surface (plan scenes + face-track overlays + UI gestures + caption identities). `scripts/demo_plan.json` is one worked example, not the template — deal the hand first, then let the argument adjust it. For any option, `repertorio.py resolver --id …` says how to produce.
 
 ```bash
 python scripts/repertorio.py sugerir --intenciones gancho,dato,proceso,cierre --anterior ../previous-piece/plan.json
@@ -138,7 +138,7 @@ python scripts/repertorio.py sugerir --pedido "reels orbitando mi cara / cascada
 python scripts/repertorio.py resolver --id orbit
 ```
 
-`sugerir --intenciones` rotates each intent's **plan-scene** family by default (same `--semilla`, same hand) and avoids previous pieces' types; `--pedido` scores the full family; `--completo` rotates it. When a family is exhausted it says so (`reutilizada`). Declare intents and `no_aplica` in the plan; verify with `python scripts/repertorio.py cobertura plan.json`. Audit against the previous piece too — without `--anterior` the auditor sees only inside this piece:
+`sugerir --intenciones` rotates each intent's **plan-scene** family by default and avoids previous pieces' types; `--pedido` scores the full family; `--completo` rotates it. When a family is exhausted it says so (`reutilizada`). Declare intents and `no_aplica` in the plan; verify with `python scripts/repertorio.py cobertura plan.json`. Audit against the previous piece too — without `--anterior` the auditor sees only inside this piece:
 
 ```bash
 python scripts/auditar_plan.py plan.json --anterior ../previous-piece/plan.json
@@ -146,7 +146,7 @@ python scripts/auditar_plan.py plan.json --anterior ../previous-piece/plan.json
 
 It warns `poco-repertorio` (a piece with few types), `ruta-repetida` (it repeats the previous one's route) and `intencion-sin-escena` / `intencion-olvidada` (declared intents uncovered or undeclared).
 
-If you delegate a part (a scene, a block, a batch of scenes to a subagent or to a later pass), the order is written first: `references/brief.md` is the contract of that part — what, where, with what, with what budget, how it is reviewed before it counts as done, and what comes back. Its ownership rule is the one that keeps the parts talking: a missing helper is written private, a bug in a shared file is reported, not silently patched.
+If you delegate (scene, block, batch of scenes, to a subagent or later pass), the order is written first: `references/brief.md` is the contract of the part — what, where, the budget, and what comes back. Its ownership rule is the one that keeps the parts talking: a missing helper is written private, a bug in a shared file is reported, not silently patched.
 
 ```bash
 python scripts/auditar_plan.py plan.json
@@ -154,12 +154,12 @@ python scripts/speech_estimate.py plan.json
 python scripts/lint_copy.py plan.json
 ```
 
-Expected output: `PLAN VALIDO` (the script prints `OK · PLAN VALIDO: N escenas auditadas` when there are zero findings). Warnings only still exit 0 and are listed (decide or declare `tells_ok`); exit 1 only on ERROR. Then `COPY: 0 fallos` from `lint_copy.py` (failures mean the engine cannot place the text, or the plan asks for more than the engine draws).
+Expected output: `OK · PLAN VALIDO: N escenas auditadas`, and `COPY: 0 fallos` from `lint_copy.py` (failures mean the engine cannot place the text, or the plan asks for more than the engine draws). Warnings exit 0 and are listed (decide or declare `tells_ok`); exit 1 only on ERROR.
 
 
 ### Step 3: Render Video with Fluidity Motor
 
-Render the plan with spring physics, live backgrounds, and 180-degree shutter motion blur (`references/animacion.md`, `references/fluidez.md`). Use `--blur 1` for fast drafts and `--blur 5` for final delivery. Re-running without `--force` resumes interrupted renders incrementally. When the video is encoded, the render deletes its temporary `{out}.frames/` PNGs (~1.5 GB per minute at 1920x1080) so a batch does not fill the disk; pass `--conservar-frames` to keep them.
+Render the plan with spring physics, live backgrounds, and 180-degree shutter motion blur (`references/animacion.md`, `references/fluidez.md`). Use `--blur 1` for fast drafts and `--blur 5` for final delivery. Re-running without `--force` resumes interrupted renders incrementally. When the video is encoded, the render deletes its temporary `{out}.frames/` PNGs so a batch does not fill the disk; pass `--conservar-frames` to keep them.
 
 Look before you pay: the final frame is a pure function of time, so `--preview 0,2.5,5` composes just those instants and writes a contact sheet of the PLAN (one frame per instant, not the 600 of the video). It is the cheap way to check the first frame, a key scene and the last one.
 
@@ -171,7 +171,7 @@ python scripts/render_plan.py plan.json --preview 0,2.5,5
 python scripts/render_plan.py plan.json -o out.mp4 --blur 5
 ```
 
-Timing: `--blur 5` composes every frame 5 times — on a modest VM a ~60 s piece takes several minutes (the render prints progress with ETA; re-running without `--force` resumes). The delivery gate (`qa_entrega.py`) on a ~60 s piece takes minutes too: it announces each step and its elapsed time, so run it in the background rather than under a short shell timeout.
+Timing: `--blur 5` composes every frame 5 times — on a modest VM a ~60 s piece takes several minutes (the render prints progress with ETA; re-running without `--force` resumes). The delivery gate (`qa_entrega.py`) on a ~60 s piece takes minutes too: it announces each step and its elapsed time, so run it in the background.
 
 Expected output: `out.mp4` rendered at 1080x1920 @30fps (vertical) or 1920x1080 @30fps (horizontal), H.264 `yuv420p`.
 
@@ -281,7 +281,7 @@ This is the other half of the editing path: the user brings a video (file or lin
 - **Metrics and validation**:
   - Triggering: >=90% on relevant video requests, 0% on unrelated tasks.
   - Execution: 0 failed tool calls per workflow.
-  - Consistency: `python scripts/validate_skill.py` exits 0 (46/46 scenes render, scripts compile, references exist) and unit tests in `scripts/_tests/` (94 suites) pass via `python3 -m unittest discover -s scripts/_tests`.
+  - Consistency: `python scripts/validate_skill.py` exits 0 and unit tests in `scripts/_tests/` (95 suites) pass via `python3 -m unittest discover -s scripts/_tests`.
 
 ## Examples
 

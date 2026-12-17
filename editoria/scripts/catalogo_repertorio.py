@@ -8,7 +8,7 @@ que tapen el contenido (eso rompía armonía y hacía “invisible” el cuerpo)
 
 Uso:
   python scripts/catalogo_repertorio.py -o /tmp/catalogo-128 \\
-      --brand brand/dragonjar.json [--dur 2.8] [--jobs 3]
+      --brand brand/{nombre} [--dur 2.8] [--jobs 3]
 
 Salida: catalogo-128.mp4 + manifest.json + hoja.png
 """
@@ -286,8 +286,10 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-o", "--out", required=True, help="carpeta de salida")
     ap.add_argument("--brand", help="brand pack")
-    ap.add_argument("--dur", type=float, default=DUR_DEFAULT)
-    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--dur", type=float, default=DUR_DEFAULT,
+                    help="duración en s de cada clip del catálogo")
+    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1),
+                    help="empleos en paralelo al renderizar")
     ap.add_argument("--solo", help="ids separados por coma (debug)")
     a = ap.parse_args()
     out = Path(a.out).resolve()
@@ -346,7 +348,7 @@ def main():
                 render_escena("frase", p, a.dur, brand, assets, a.jobs)
                 cache_escena["frase"] = p
             shutil.copy(cache_escena["frase"], body)
-            rotulo_inferior(body, dest, idx, total, oid, f"error→frase", a.dur)
+            rotulo_inferior(body, dest, idx, total, oid, "error→frase", a.dur)
             how = f"fallback:{ex.__class__.__name__}"
         finally:
             body.unlink(missing_ok=True)
